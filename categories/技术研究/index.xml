@@ -7,7 +7,1267 @@
         <generator>Hugo -- gohugo.io</generator>
         <language>zh-cn</language>
         <copyright>KKPT</copyright>
-        <lastBuildDate>Fri, 04 Dec 2026 00:00:00 +0800</lastBuildDate><atom:link href="https://axppk.github.io/categories/%E6%8A%80%E6%9C%AF%E7%A0%94%E7%A9%B6/index.xml" rel="self" type="application/rss+xml" /><item>
+        <lastBuildDate>Thu, 10 Dec 2026 13:51:41 +0800</lastBuildDate><atom:link href="https://axppk.github.io/categories/%E6%8A%80%E6%9C%AF%E7%A0%94%E7%A9%B6/index.xml" rel="self" type="application/rss+xml" /><item>
+        <title>绝区零角色渲染拆解：星见雅的贴图通道、材质分区与轮廓处理</title>
+        <link>https://axppk.github.io/p/zenless-zone-zero-character-rendering/</link>
+        <pubDate>Thu, 10 Dec 2026 00:00:00 +0800</pubDate>
+        
+        <guid>https://axppk.github.io/p/zenless-zone-zero-character-rendering/</guid>
+        <description>&lt;img src="https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/render-full-c1d37f21.png" alt="Featured image of post 绝区零角色渲染拆解：星见雅的贴图通道、材质分区与轮廓处理" /&gt;&lt;h2 id=&#34;前言&#34;&gt;前言
+&lt;/h2&gt;&lt;p&gt;之前做角色效果还原时，我经常把注意力放在最后那张图上：脸是不是干净，头发有没有正确的亮带，衣服和金属能不能区分开。等到想回头整理，又发现自己留下的往往只有模型和几张截图，贴图怎么读、参数为什么这样设，反而没记录完整。&lt;/p&gt;
+&lt;p&gt;这次继续看绝区零，主案例选了 &lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/?character=hoshimi-miyabi&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;ZZZ Studio 中的星见雅&lt;/a&gt;。我想把这件事往前推进一点：把角色实际加载的数据摊开，再用同一机位逐项关闭效果，让贴图、参数、代码和画面能对应起来。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/render-full-c1d37f21.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1120&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/render-full-c1d37f21_hu_bee806410f745791.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/render-full-c1d37f21_hu_fb4051baab72b39.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;星见雅整体与脸部的网页高画质截图&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;150&#34;
+		data-flex-basis=&#34;360px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;本文分析的是当前网页的 &lt;strong&gt;ZZZ Global&lt;/strong&gt; 模式，依据公开加载的模型、材质配置和 JavaScript 实现。网页有按游戏数据转写的部分，也保留了社区适配和补充处理；这里记录的是这套可观察、可复查的实现关系。&lt;/p&gt;
+&lt;p&gt;对我来说，这个案例最值得研究的地方，是它把角色的表现拆得很细：&lt;strong&gt;贴图里的分类数据选择规则，连续遮罩控制强弱，顶点数据补充脸部和轮廓，额外绘制再处理遮挡关系。&lt;/strong&gt; 只把底色接上，很难得到同样的观感。&lt;/p&gt;
+&lt;h2 id=&#34;一-先确定我们正在观察哪套效果&#34;&gt;一 先确定我们正在观察哪套效果
+&lt;/h2&gt;&lt;p&gt;这次基准使用 High 画质，1440 × 1000 的 CSS 视口、DPR 2，实际画布为 2880 × 2000。角色停在城市待机动画的第 0 秒，关闭动画推进和自动转动，再分别拍摄上身、脸部和材质开关对照。&lt;/p&gt;
+&lt;p&gt;相机、姿态、分辨率和灯光在每组开关对照中保持一致。脸部光向那一组则只旋转主光，另外注明角度。这样可以区分“某项效果确实产生了变化”和“只是换了一个更好看的角度”。&lt;/p&gt;
+&lt;p&gt;当前模型在配置中有 18 个表面，运行结果为 14 个 &lt;code&gt;complete&lt;/code&gt;、4 个 &lt;code&gt;partial&lt;/code&gt;、0 个 &lt;code&gt;fallback&lt;/code&gt;。这些是网页对数据接入范围的标记，不是与游戏原画面相似度的评分。其中脸部、刘海阴影和一部分武器描边仍有适配或数据限制，后面会把它们放到对应效果旁边说明。&lt;/p&gt;
+&lt;p&gt;我没有用通用卡通材质的示意图代替这些角色数据。下面的通道图来自这份模型和它额外加载的图像，对照图来自当前网页的实际绘制。&lt;/p&gt;
+&lt;h2 id=&#34;二-glb-之外-还有一整份材质配置&#34;&gt;二 GLB 之外 还有一整份材质配置
+&lt;/h2&gt;&lt;p&gt;先看资源组织。星见雅的&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/models/hoshimi-miyabi/model.glb&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;模型 GLB&lt;/a&gt;约 14.34 MB，里面有 9 个材质、5 张内嵌底图。但查看器没有停在 glTF 自带的材质定义上，而是根据模型校验值继续读取一份&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/api/zzz-global?model=8bcbd315e2053162ff55307f6c9527a25afd3cede0432892f3abd13643724c39&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;逐表面配置&lt;/a&gt;。&lt;/p&gt;
+&lt;p&gt;这份配置将网格、材质、贴图、参数和辅助顶点数据对应起来。额外资源里还有 23 张图像，包含 LightTex、两组 OtherData、脸部数据、MatCap、眼部查找表，以及保留来源信息的底色图。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/texture-overview-e0328493.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1885&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/texture-overview-e0328493_hu_4d6f7a21f548e05b.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/texture-overview-e0328493_hu_a51c3ddc052ca015.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;GLB 外另外加载的材质图像及尺寸&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;89&#34;
+		data-flex-basis=&#34;213px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这些附加底色资源不等于全部替换了 GLB 的底图。当前颜色路径仍借用 GLB 的 Diffuse，来源中的 D 图另作记录。实际用到哪张纹理，应该查看运行时绑定，不能只统计下载目录里有多少文件。&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;当前网格类别&lt;/th&gt;
+          &lt;th&gt;主要输入&lt;/th&gt;
+          &lt;th&gt;额外处理&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;身体、衣料、配件与武器&lt;/td&gt;
+          &lt;td&gt;底色、N、M、A&lt;/td&gt;
+          &lt;td&gt;分组明暗、MatCap、镜面高光、边缘光&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;头发&lt;/td&gt;
+          &lt;td&gt;部分与身体共用图集和数据图&lt;/td&gt;
+          &lt;td&gt;头发分类、反光参数、额外亮带&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;脸部与眉部&lt;/td&gt;
+          &lt;td&gt;底色、脸部 LightTex、顶点标记&lt;/td&gt;
+          &lt;td&gt;SDF 与法线明暗混合、脸部色阶&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;眼部&lt;/td&gt;
+          &lt;td&gt;脸部图集、脸部 LightTex、颜色查找表&lt;/td&gt;
+          &lt;td&gt;顶点索引查色、眼部颜色与透明度处理&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;刘海阴影网格&lt;/td&gt;
+          &lt;td&gt;特殊顶点与偏移参数&lt;/td&gt;
+          &lt;td&gt;写模板，驱动脸部接收绘制&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;描边副本&lt;/td&gt;
+          &lt;td&gt;辅助方向、颜色权重、材质分类&lt;/td&gt;
+          &lt;td&gt;扩张、深度偏移、按区域着色&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;一个很有意思的细节是，名字叫 Hair 的网格也不一定全走相同路径。当前 &lt;code&gt;Unagi_Hair_1&lt;/code&gt; 被归入 body，&lt;code&gt;Unagi_Hair_2&lt;/code&gt; 才归入 hair；而后者还和 &lt;code&gt;Unagi_Body_1&lt;/code&gt; 共享了一组主要数据图。&lt;strong&gt;网格名称、资源复用和着色分类，必须分别核对。&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;这些对应关系可以在&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/_app/immutable/chunks/D4Zv7gQ7.js&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;当前材质模块&lt;/a&gt;及随附的 &lt;code&gt;contract.json&lt;/code&gt; 中继续查阅。&lt;/p&gt;
+&lt;h2 id=&#34;三-底色之外-三组数据图分别装了什么&#34;&gt;三 底色之外 三组数据图分别装了什么
+&lt;/h2&gt;&lt;h3 id=&#34;底图-rgb-与-alpha&#34;&gt;底图 RGB 与 Alpha
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-diffuse-ce220d95.png&#34;
+	width=&#34;1360&#34;
+	height=&#34;825&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-diffuse-ce220d95_hu_b9514913e0f17df2.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-diffuse-ce220d95_hu_a979004f570798b1.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;身体底图的颜色和透明度数据&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;164&#34;
+		data-flex-basis=&#34;395px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;RGB 保存颜色、服装图案和一部分已经画进纹理的细节。Alpha 的含义要结合使用它的材质状态判断：不透明材质、裁剪材质和混合材质，对同一组数值的处理可以不同。&lt;/p&gt;
+&lt;p&gt;因此，看到纹理带 Alpha，不能马上认定角色某个部位在用半透明；看到头发上有亮色，也不能马上认定那是动态高光。先把已经存在于底图中的信息分出来，再看后续计算，才不容易把贡献重复算一遍。&lt;/p&gt;
+&lt;h3 id=&#34;lighttex-身体路径中的-rg-与-b&#34;&gt;LightTex 身体路径中的 RG 与 B
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-lighttex-1ee0407d.png&#34;
+	width=&#34;1660&#34;
+	height=&#34;565&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-lighttex-1ee0407d_hu_64431493909d2719.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-lighttex-1ee0407d_hu_194c076ee57fbc26.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;身体 LightTex 的独立通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;293&#34;
+		data-flex-basis=&#34;705px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;身体这张 LightTex 不能当成普通的 RGB 法线图直接接入。&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;通道&lt;/th&gt;
+          &lt;th&gt;当前身体路径的读取方式&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;R&lt;/td&gt;
+          &lt;td&gt;切线空间法线 X 的编码&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;G&lt;/td&gt;
+          &lt;td&gt;切线空间法线 Y 的编码&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;B&lt;/td&gt;
+          &lt;td&gt;参与明暗驱动的偏置数据&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;A&lt;/td&gt;
+          &lt;td&gt;当前这条数据布局中，没有作为身体平滑度的主要输入&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;网页先将 RG 从 0 到 1 重映射到 -1 到 1，再重建 Z：&lt;/p&gt;
+&lt;div class=&#34;highlight&#34;&gt;&lt;div class=&#34;chroma&#34;&gt;
+&lt;table class=&#34;lntable&#34;&gt;&lt;tr&gt;&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code&gt;&lt;span class=&#34;lnt&#34;&gt;1
+&lt;/span&gt;&lt;span class=&#34;lnt&#34;&gt;2
+&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;
+&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;xy = RG × 2 − 1
+&lt;/span&gt;&lt;/span&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;z  = sqrt(max(0, 1 − dot(xy, xy)))
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+&lt;/div&gt;
+&lt;/div&gt;&lt;p&gt;之后还要结合切线基、法线强度和导出方向约定。这里的 B 已经被分配给另一件事，直接把 RGB 全部当法线方向，会同时破坏法线和明暗。&lt;/p&gt;
+&lt;h3 id=&#34;otherdatatex-分类-金属控制-高光遮罩&#34;&gt;OtherDataTex 分类 金属控制 高光遮罩
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-otherdata-a282e8a6.png&#34;
+	width=&#34;1660&#34;
+	height=&#34;565&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-otherdata-a282e8a6_hu_90604c98b4b95d1e.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-otherdata-a282e8a6_hu_ed5048030d34dc97.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;OtherDataTex 的独立通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;293&#34;
+		data-flex-basis=&#34;705px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;通道&lt;/th&gt;
+          &lt;th&gt;当前用途&lt;/th&gt;
+          &lt;th&gt;数据性质&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;R&lt;/td&gt;
+          &lt;td&gt;选择五组材质参数&lt;/td&gt;
+          &lt;td&gt;离散分类&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;G&lt;/td&gt;
+          &lt;td&gt;金属控制，参与反射颜色等计算&lt;/td&gt;
+          &lt;td&gt;连续控制量&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;B&lt;/td&gt;
+          &lt;td&gt;高光遮罩，参与形状高光与宽高光&lt;/td&gt;
+          &lt;td&gt;连续控制量&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;这里最重要的区别是，R 和 G、B 的任务不同。R 的中间值可能意味着切换到了另一组规则；G、B 的中间值则通常意味着强度变化。&lt;/p&gt;
+&lt;p&gt;这也是为什么材质 ID 的边界要特别关注纹理过滤。当前模块还提供了对分类采样吸附到纹素中心的选项，但本次记录的运行状态没有启用它；连续的金属和高光遮罩则仍按连续值采样。&lt;/p&gt;
+&lt;h3 id=&#34;otherdatatex2-平滑度和额外效果的共享入口&#34;&gt;OtherDataTex2 平滑度和额外效果的共享入口
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-otherdata2-c4c9703d.png&#34;
+	width=&#34;1670&#34;
+	height=&#34;485&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-otherdata2-c4c9703d_hu_fdbf6cfb9e316fb1.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/body-otherdata2-c4c9703d_hu_1972029fd16df24d.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;OtherDataTex2 的独立通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;344&#34;
+		data-flex-basis=&#34;826px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;通道&lt;/th&gt;
+          &lt;th&gt;当前实现中的消费者&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;R&lt;/td&gt;
+          &lt;td&gt;透明或裁剪相关路径的 Alpha 输入，需满足材质条件&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;G&lt;/td&gt;
+          &lt;td&gt;宽高光路径的平滑度输入&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;B&lt;/td&gt;
+          &lt;td&gt;MatCap 遮罩，也可被主发光路径读取&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;A&lt;/td&gt;
+          &lt;td&gt;特定 MatCap 折射映射分支的参数输入&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;一个通道可以服务多个效果，但效果还要满足各自的开关。比如当前主发光关闭，A 图的 B 仍然可以控制 MatCap；不能因为发光没有亮起来，就判断这个通道完全没用。&lt;/p&gt;
+&lt;p&gt;本次头发材质名虽然带 &lt;code&gt;_T&lt;/code&gt;，对应的来源状态和运行路径却使用不透明队列。这再次说明，文件名提供线索，实际绘制状态决定行为。&lt;/p&gt;
+&lt;p&gt;这些含义针对本文的当前布局。旧资源的兼容重排，以及其他游戏中的 ORM、RMO，都需要重新核对，不能把这里的表格直接套过去。&lt;/p&gt;
+&lt;h2 id=&#34;四-材质分区-让一张图集拥有多套表现规则&#34;&gt;四 材质分区 让一张图集拥有多套表现规则
+&lt;/h2&gt;&lt;p&gt;当前主要分类按 M.R 的 0.2、0.4、0.6、0.8 切段：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;M.R 区间&lt;/th&gt;
+          &lt;th&gt;参数组&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;大于等于 0.8&lt;/td&gt;
+          &lt;td&gt;0&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;0.6 到 0.8，右端不含&lt;/td&gt;
+          &lt;td&gt;1&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;0.4 到 0.6，右端不含&lt;/td&gt;
+          &lt;td&gt;2&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;0.2 到 0.4，右端不含&lt;/td&gt;
+          &lt;td&gt;3&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;小于 0.2&lt;/td&gt;
+          &lt;td&gt;4&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/material-regions-97404355.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1065&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/material-regions-97404355_hu_f69c4246606cfe84.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/material-regions-97404355_hu_84f377a768071791.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;图集分组与网页材质 ID 调试显示&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;157&#34;
+		data-flex-basis=&#34;378px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;左边按实际 R 通道生成伪彩色，颜色只是为了看清分区；右边是网页材质 ID 调试输出。分组编号本身不等于全项目通用的“皮肤、布料、金属”标签。某组是否作为皮肤或头发，还受对应材质的分类参数影响。&lt;/p&gt;
+&lt;p&gt;分组之后，每个像素可以选择不同的阴影色、浅阴影色、反光图、混合方式、高光形状和描边颜色。例如 Body 1 的组 1 和组 2 引用同一张 MatCap，但颜色增幅、Alpha 增幅和镜面高光设置不同；它们最后的观感也就不同。&lt;/p&gt;
+&lt;p&gt;这是一种很实用的资源组织方式：图集负责复用，分类数据保留材料差异，参数组负责表达风格。对还原来说，模型上接了同一张图，不代表那些区域应该使用同一套材质响应。&lt;/p&gt;
+&lt;h2 id=&#34;五-法线细节和明暗偏置-要分别看&#34;&gt;五 法线细节和明暗偏置 要分别看
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-normal-bias-04d0460c.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;778&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-normal-bias-04d0460c_hu_236a9b183c61e2ed.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-normal-bias-04d0460c_hu_5afacde84f74467d.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;关闭法线扰动和中和明暗偏置的对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;215&#34;
+		data-flex-basis=&#34;518px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;左图关闭身体路径的法线扰动，中间把 N.B 替换为中性值 0.5，右图保留原参数。两者都能改变明暗，但改变方式不同。&lt;/p&gt;
+&lt;p&gt;法线扰动改变局部表面朝向，因而也会影响反光和轮廓附近的响应。明暗偏置则直接参与材质明暗的驱动。暂时把遮挡系数固定为 1，当前身体函数的一个关键输入可以简化为：&lt;/p&gt;
+&lt;div class=&#34;highlight&#34;&gt;&lt;div class=&#34;chroma&#34;&gt;
+&lt;table class=&#34;lntable&#34;&gt;&lt;tr&gt;&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code&gt;&lt;span class=&#34;lnt&#34;&gt;1
+&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;
+&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;drive = dot(N, L) + 4 × LightTex.B − 2
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+&lt;/div&gt;
+&lt;/div&gt;&lt;p&gt;B 等于 0.5 时，偏置项抵消；高于或低于 0.5，会把局部区域推向不同的明暗范围。实际绘制还要加入投影遮挡、分组平滑参数和后续颜色混合。&lt;/p&gt;
+&lt;p&gt;所以我更愿意把这里的 B 称为“明暗驱动偏置”，而不直接把它说成普通 AO。它不仅能压暗，还能推动明暗边界；这个数值是在颜色混合之前进入计算的。&lt;/p&gt;
+&lt;p&gt;衣服细节看起来不对时，先分别检查这两层，会比同时去调法线强度和阴影阈值更容易定位问题。&lt;/p&gt;
+&lt;h2 id=&#34;六-阴影颜色来自参数组-不是一张通用-ramp-贴图&#34;&gt;六 阴影颜色来自参数组 不是一张通用 Ramp 贴图
+&lt;/h2&gt;&lt;p&gt;这份角色配置没有像少前2案例那样，给主要明暗绑定一张统一的 Ramp 图片。网页使用按分组保存的阴影色、浅阴影色和平滑参数，计算各层的混合权重。&lt;/p&gt;
+&lt;p&gt;以 Body 1 的组 1 为例，阴影色约为 &lt;code&gt;(0.402, 0.388, 0.481)&lt;/code&gt;，浅阴影色约为 &lt;code&gt;(0.653, 0.641, 0.726)&lt;/code&gt;。它们形成偏冷的层次；其他分组有另外的颜色，并不会全身统一乘一个灰色。&lt;/p&gt;
+&lt;p&gt;身体主明暗的平滑参数在这份配置中为 0.05。它和镜面高光里使用的 Glossiness、形状柔化不是同一个参数：一个主要组织明暗过渡，另一个组织反光分布。&lt;/p&gt;
+&lt;p&gt;当前输出还会对部分非皮肤区域的底色做随受光变化的幂次处理，让暗部的颜色和对比发生变化。头发有自己的处理方式；距离相关的色板变化也处于开启状态。因此，固定一张效果图采到的阴影色，不一定就是材质里原样存储的那个颜色。&lt;/p&gt;
+&lt;p&gt;这里给我的启发是：&lt;strong&gt;明暗分界和明暗颜色是两组控制。&lt;/strong&gt; 边界错了查驱动，边界正确但颜色发灰，再查色板、底色处理和颜色空间。&lt;/p&gt;
+&lt;h2 id=&#34;七-matcap-提供可设计的反光图案&#34;&gt;七 MatCap 提供可设计的反光图案
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/matcap-textures-e98f3a94.png&#34;
+	width=&#34;1670&#34;
+	height=&#34;485&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/matcap-textures-e98f3a94_hu_53c5215870a6c305.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/matcap-textures-e98f3a94_hu_7c0240b1cf5d7e0e.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;当前配置引用的 MatCap 图像与一个 Alpha 通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;344&#34;
+		data-flex-basis=&#34;826px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;MatCap 把一组设计好的反光分布保存在图片里。当前默认映射以视空间法线的 XY 生成采样坐标，再按区域选择纹理；部分区域还能进入带附加参数的映射分支。&lt;/p&gt;
+&lt;p&gt;它能让材质在镜头前稳定地呈现某种亮暗分布，而不用完全依赖场景环境贴图。MatCap 的内容是美术数据，采样方向和混合方式则决定它怎样落到模型上。&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;Body 1 参数组&lt;/th&gt;
+          &lt;th&gt;MatCap&lt;/th&gt;
+          &lt;th&gt;颜色增幅&lt;/th&gt;
+          &lt;th&gt;Alpha 增幅&lt;/th&gt;
+          &lt;th&gt;混合方式&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;1&lt;/td&gt;
+          &lt;td&gt;共用 MatCap A&lt;/td&gt;
+          &lt;td&gt;0.68&lt;/td&gt;
+          &lt;td&gt;0.34&lt;/td&gt;
+          &lt;td&gt;Overlay&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;2&lt;/td&gt;
+          &lt;td&gt;共用 MatCap A&lt;/td&gt;
+          &lt;td&gt;0.24&lt;/td&gt;
+          &lt;td&gt;0.44&lt;/td&gt;
+          &lt;td&gt;Overlay&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;4&lt;/td&gt;
+          &lt;td&gt;另一张 MatCap&lt;/td&gt;
+          &lt;td&gt;1.01&lt;/td&gt;
+          &lt;td&gt;1.00&lt;/td&gt;
+          &lt;td&gt;插值混合，另有映射参数&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;这些值来自配置，用来说明同一张图片如何产生不同响应；完整五组参数保存在随附的材质清单中。&lt;/p&gt;
+&lt;p&gt;当前模块支持插值、加法和 Overlay。图片 Alpha、A 图的 B 遮罩、Alpha 增幅与颜色增幅分别进入混合，不能把它们缩成一个“高光强度”。Overlay 的权重处理也和前两种方式不完全相同。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-matcap-90186985.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1454&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-matcap-90186985_hu_d1f790173129464b.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-matcap-90186985_hu_69c1150029294064.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;关闭 MatCap 与保留原参数的对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;115&#34;
+		data-flex-basis=&#34;277px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;关闭 MatCap 后，底色、明暗和其他镜面高光仍然存在，变化主要集中在对应区域的反光和颜色层次。左图仍有亮部是正常的，不能据此认定 MatCap 开关没生效。&lt;/p&gt;
+&lt;p&gt;还有一个颜色空间细节：这些 MatCap 纹理在运行时被标为数据纹理，Shader 再按当前开关显式解码 RGB。如果迁移时把纹理设成自动 sRGB 解码，却保留同一段手动解码，就会重复处理。&lt;strong&gt;要记录的是完整的解码链，而不只是图片看起来是什么颜色。&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;当前实现还为按区域选择的 MatCap 使用显式纹理梯度采样，避免非一致分支里的隐式 LOD 导数造成边界闪烁。这属于复现落到浏览器后需要处理的采样细节，单张静态图往往看不出来。&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/_app/immutable/chunks/D4Zv7gQ7.js&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;MatCap 与高光实现见当前模块&lt;/a&gt;。&lt;/p&gt;
+&lt;h2 id=&#34;八-镜面高光还有形状分支和宽高光分支&#34;&gt;八 镜面高光还有形状分支和宽高光分支
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-specular-6ea929b2.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;962&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-specular-6ea929b2_hu_6a5e4ddce0be45d3.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-specular-6ea929b2_hu_52db07b497be011e.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;形状高光与宽高光同时关闭的对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;174&#34;
+		data-flex-basis=&#34;419px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这组同时关闭额外的形状高光与宽高光，保留 MatCap。它们的贡献在当前机位比较克制，主要用于材料局部的亮点和亮面，不能期待一关就让整件衣服完全变哑光。&lt;/p&gt;
+&lt;p&gt;形状分支结合半程向量、受光情况与 M.B，形成经过阈值和柔化的高光形状。宽高光分支则读取 A.G 和 Glossiness，生成更连续的反光分布，再乘高光遮罩、颜色、强度和反射颜色。&lt;/p&gt;
+&lt;p&gt;宽高光里的一个关键关系是：&lt;/p&gt;
+&lt;div class=&#34;highlight&#34;&gt;&lt;div class=&#34;chroma&#34;&gt;
+&lt;table class=&#34;lntable&#34;&gt;&lt;tr&gt;&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code&gt;&lt;span class=&#34;lnt&#34;&gt;1
+&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;
+&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code class=&#34;language-text&#34; data-lang=&#34;text&#34;&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;roughnessTerm = (1 − OtherData2.G × Glossiness)²
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+&lt;/div&gt;
+&lt;/div&gt;&lt;p&gt;后面还会继续进入分布计算和风格化限制，不能把这个中间值直接当成标准材质面板里的最终 Roughness。当前 Body 1、Body 2 和主要头发分支的 Glossiness 为 1，SpecIntensity 为 0.1，但每组的形状、颜色和遮罩可以不同。&lt;/p&gt;
+&lt;p&gt;M.G 也参与反射颜色的构造。于是同一块区域的高光，既受法线影响，也受金属控制、遮罩和分组参数影响。看到亮部不对，不能只尝试把一个统一的 Specular 滑块拉高。&lt;/p&gt;
+&lt;p&gt;网页还给满足条件的不透明头发补了一条基于法线、半程向量和 M.B 的亮带。这组镜面开关没有移除它，所以图注也没有把左图称作“无高光”。这条补充亮带应当作为网页实现的一部分单独记录。&lt;/p&gt;
+&lt;h2 id=&#34;九-脸部-lighttex-的通道规则变了&#34;&gt;九 脸部 LightTex 的通道规则变了
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/face-lighttex-1a3e4849.png&#34;
+	width=&#34;1660&#34;
+	height=&#34;565&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/face-lighttex-1a3e4849_hu_2461c79fa8f6b84b.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/face-lighttex-1a3e4849_hu_2d02d47396f776fa.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;脸部 LightTex 四通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;293&#34;
+		data-flex-basis=&#34;705px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;到了脸部，同名 LightTex 不再按身体的 RG 法线规则解释。当前路径主要读取：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;通道&lt;/th&gt;
+          &lt;th&gt;当前脸部路径的作用&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;R&lt;/td&gt;
+          &lt;td&gt;SDF 阈值场，决定可设计的明暗形状&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;G&lt;/td&gt;
+          &lt;td&gt;在有效数值范围内调节过渡宽度&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;B&lt;/td&gt;
+          &lt;td&gt;本文对应的明暗路径没有读取它&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;A&lt;/td&gt;
+          &lt;td&gt;根据顶点标记参与 SDF 与法线明暗的混合&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;这里不能只拿一张 SDF 图片和一个阈值比较就结束。网页先建立随头骨骼变化的前、右方向；根据主光左右关系决定横向镜像，再根据头部和光线的夹角生成脸部输入。&lt;/p&gt;
+&lt;p&gt;当前角度处理还会把主光的水平分量向头部前方拉近，偏移量与主光相对头部上方向的分量有关，再使用绝对角度除以 π。后续把 SDF、法线项、Alpha、平滑参数和色板一起带入脸部混合。&lt;/p&gt;
+&lt;p&gt;这与少前2网页中对 SDF.R 做反正弦和平方根重映射的路径并不一样。两者都能被称为脸部 SDF，但通道、曲线和角度约定需要各自保留。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/face-light-directions-cad4b651.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;610&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/face-light-directions-cad4b651_hu_3ea05c5487e73100.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/face-light-directions-cad4b651_hu_da823c436092145d.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;固定相机与姿态下的三种主光方向&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;275&#34;
+		data-flex-basis=&#34;660px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;上图只改变主光方位角，仰角固定为 20°。脸部的颜色和形状变化相对柔和，鼻部、脸颊、眼周和头发又有不同响应。用连续光向观察，比只看一张“阴影开或关”的图更容易理解它的设计。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-face-shading-c6a09c68.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;895&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-face-shading-c6a09c68_hu_c4596b79cfb55c9.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-face-shading-c6a09c68_hu_f64b25be27625db4.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;当前脸部明暗调制的开关对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;187&#34;
+		data-flex-basis=&#34;450px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这张左图关闭脸部明暗调制后保留底色，右图使用原参数，差异在这个角度比较轻。左图并没有改成普通几何 Lambert 回退，因此不能用它来比较“SDF 和标准 Lambert 谁更好”。&lt;/p&gt;
+&lt;p&gt;脸部配置还恢复了额外顶点标记和 UV 数据。顶点蓝色恢复成整数之后，低两位选择脸部色板，另一个标记控制是否使用 SDF；部分未使用该标记的顶点，还能从额外 UV 取得输入。&lt;/p&gt;
+&lt;p&gt;这些数据涉及导出时的颜色编码：网页需要先把经过 sRGB 到线性转换的顶点分量恢复为字节，再做位运算。若迁移时把编码后的浮点值直接当原始整数使用，分类就可能错位。&lt;/p&gt;
+&lt;p&gt;本次脸部的头部坐标系仍属于社区适配；配置中的 nose 和独立 faceHighlight 开关关闭，也没有完整的脸部细节补全数据。G 在当前明暗路径中调节宽度，不能沿用另一份源码里“G 就是已启用脸部高光”的说法。&lt;/p&gt;
+&lt;h2 id=&#34;十-眼睛使用了顶点索引和小尺寸查找表&#34;&gt;十 眼睛使用了顶点索引和小尺寸查找表
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/eye-lut-9f1a1c2b.png&#34;
+	width=&#34;1610&#34;
+	height=&#34;685&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/eye-lut-9f1a1c2b_hu_2db43ac91410312f.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/eye-lut-9f1a1c2b_hu_8e49ff4467c1014.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;眼部图集与颜色查找表&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;235&#34;
+		data-flex-basis=&#34;564px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;眼睛的输入不只有脸部图集。当前眼部还加载了一张 16 × 16 的 EyeColorMap，它是一张查找表，不需要用大尺寸才能保存有用信息。&lt;/p&gt;
+&lt;p&gt;网页从顶点红色恢复一个 0 到 255 的整数，把低四位和高四位分别作为横纵索引，定位到查找表的纹素中心。采样结果的 RGB 乘 2 后调制底色，A 再调制透明度。查找表使用最近邻过滤，关闭 mipmap，避免相邻表项被当成连续图像混合。&lt;/p&gt;
+&lt;p&gt;这里再次遇到“顶点颜色不只是颜色”。它可能是颜色索引、材质编号或功能标记。清空顶点色，或者让导出工具改变编码方式，都可能使眼睛发生变化，即使底图完全相同。&lt;/p&gt;
+&lt;p&gt;眼部还借用脸部 LightTex 参与自身的明暗响应。本次运行时，眼部使用普通透明混合、双面绘制，关闭深度写入；脸部和主要头发则是不透明、写深度、绘制正面。来源配置记录的混合因子，还要经过网页材质生成过程，不能直接当成最终 WebGL 状态。&lt;/p&gt;
+&lt;p&gt;图集内眼周区域的校正属于另一层处理，不能和查找表混为一谈。&lt;/p&gt;
+&lt;p&gt;本次主要头发使用不透明状态，眼部颜色查表和刘海模板阴影也各有任务。我不会仅凭眼睛清晰、头发材质名带 T，就把它们统一解释成“把刘海变透明实现眼透”。要确认眼透，还需要单独找到覆盖区域、混合规则和实际绘制关系。&lt;/p&gt;
+&lt;h2 id=&#34;十一-刘海阴影使用模板接收-不是把阴影网格直接涂黑&#34;&gt;十一 刘海阴影使用模板接收 不是把阴影网格直接涂黑
+&lt;/h2&gt;&lt;p&gt;当前配置中，&lt;code&gt;Unagi_HairShadow&lt;/code&gt; 属于模板阴影分支。它在游戏来源里是只负责模板关系的特殊网格，网页为它设置了偏移和接收过程。&lt;/p&gt;
+&lt;p&gt;大致依赖是：先按主光、观察方向和顶点权重偏移阴影网格，用它写入 Stencil；随后脸部接收副本在满足模板条件的位置使用压暗后的脸部着色。&lt;/p&gt;
+&lt;p&gt;这和直接给一块网格设置黑色透明材质，有不同的任务分工。模板决定哪里允许绘制，脸部着色决定那个区域怎样变暗；两部分缺一项，都不能形成相同关系。&lt;/p&gt;
+&lt;p&gt;它还有一个很实际的尺度问题。当前网页模型的单位换算约为 0.01，部分偏移参数需要按这个比例换算到查看器世界空间。公式形式相同而模型缩放不同，阴影也可能严重跑位。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-shadows-1843a03b.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1081&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-shadows-1843a03b_hu_1a168000a85818f0.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-shadows-1843a03b_hu_6201fa77648de538.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;关闭角色阴影与原参数的对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;155&#34;
+		data-flex-basis=&#34;372px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这个开关同时关闭深度投影和刘海模板阴影，图中显示的是合计变化。衣服自身由数据驱动的明暗分区仍然保留，所以左图不会变成全身平涂。&lt;/p&gt;
+&lt;p&gt;本次刘海阴影的材质分配已接入，但原始网格、UV、法线的对应关系仍未全部验证，配置将它标为 partial。这一部分适合研究模板绘制的组织方法，不能据此认定它已经逐像素还原了原版刘海投影。&lt;/p&gt;
+&lt;h2 id=&#34;十二-描边有专门的方向-宽度和深度数据&#34;&gt;十二 描边有专门的方向 宽度和深度数据
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-outline-e4016b12.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1022&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-outline-e4016b12_hu_249e4867f94af487.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-outline-e4016b12_hu_9f33a0413134122f.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;脸部和头发的描边开关对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;164&#34;
+		data-flex-basis=&#34;394px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;当前主要描边使用辅助文件恢复的顶点数据。每个顶点包含三项方向数据和四项颜色权重，再交给背面扩张的壳层。它没有简单地把整个模型按几何法线放大一圈。&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;输入&lt;/th&gt;
+          &lt;th&gt;当前描边中的作用&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;专用方向&lt;/td&gt;
+          &lt;td&gt;随骨骼变换，投影到视空间后组织扩张方向&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;顶点 R&lt;/td&gt;
+          &lt;td&gt;乘入描边宽度&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;顶点 G&lt;/td&gt;
+          &lt;td&gt;围绕 0.502 的偏差参与深度偏移&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;顶点 B&lt;/td&gt;
+          &lt;td&gt;脸部描边路径中恢复分类标记&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;M.R 与 M.G&lt;/td&gt;
+          &lt;td&gt;身体描边选择区域颜色，并参与金属相关处理&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;扩张量还依赖深度、投影矩阵、模型单位、材质宽度和全局宽度。当前全局宽度倍率为 1，主要材质描边宽度为 1、ZOffset 为 0.01，但最终线宽不会只由这两个面板值决定。&lt;/p&gt;
+&lt;p&gt;描边颜色也经过区域颜色、底色、HSV 关系与主光方向处理。它会保持暗轮廓的可读性，又保留与角色颜色的联系，不能完全概括成固定黑线。&lt;/p&gt;
+&lt;p&gt;查看器还准备了通用描边作为补充。源数据描边已经覆盖的网格会抑制通用壳层，避免重复叠加。对于缺少可靠原始顶点数据的部位，要把补充方案和源数据方案区分开；当前一部分武器描边就有这样的限制。&lt;/p&gt;
+&lt;p&gt;迁移到其他引擎时，应该一起保存描边方向、权重、单位与深度关系。只复制扩张公式，再给所有顶点统一权重，很容易得到另一种轮廓。&lt;/p&gt;
+&lt;h2 id=&#34;十三-当前亮边来自材质-深度资源主要负责投影&#34;&gt;十三 当前亮边来自材质 深度资源主要负责投影
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-rim-496fe547.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1199&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-rim-496fe547_hu_ba3c641f11484ebd.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/compare-rim-496fe547_hu_3f3d1725443e7a51.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;当前材质边缘光的开关对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;140&#34;
+		data-flex-basis=&#34;336px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;材质内的亮边结合视线、法线、主光方向、竖直方向、材质分类、金属控制和距离等因素，再用分组颜色调制。头发、皮肤和其他材料有不同的响应，不能只用一个统一的 Fresnel 指数概括。&lt;/p&gt;
+&lt;p&gt;网页把这部分转写结果合入颜色输出前。来源中的多目标合成关系并没有原样照搬，网页仍需要作组合上的适配。&lt;/p&gt;
+&lt;p&gt;更重要的是实际开关：本次运行记录中，深度效果的状态为 &lt;code&gt;shadows = true&lt;/code&gt;、&lt;code&gt;rim = false&lt;/code&gt;、&lt;code&gt;ramp = true&lt;/code&gt;。&lt;strong&gt;当前材质边缘光开启，备用的屏幕深度边缘光没有开启。&lt;/strong&gt; 上面的图不能拿来证明屏幕深度边缘光正在贡献画面。&lt;/p&gt;
+&lt;p&gt;深度资源在当前模式中主要提供主光投影的遮挡信息，并把遮挡权重带回材质明暗计算。模板阴影又负责特定的脸部接收关系，它们的输入和职责不同。&lt;/p&gt;
+&lt;p&gt;这个例子很适合提醒我：代码仓库里有某个函数、面板上有某个选项、当前画面实际启用它，是三个需要分别核对的事实。&lt;/p&gt;
+&lt;h2 id=&#34;十四-颜色输出不能只看-renderer-面板&#34;&gt;十四 颜色输出不能只看 Renderer 面板
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/render-pipeline-7d1960ba.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1040&#34;
+	srcset=&#34;https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/render-pipeline-7d1960ba_hu_59d759aad856796c.png 480w, https://axppk.github.io/p/zenless-zone-zero-character-rendering/img/render-pipeline-7d1960ba_hu_a2702ff3026d0d8e.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;当前星见雅网页实现的绘制依赖&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;161&#34;
+		data-flex-basis=&#34;387px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;本次渲染器记录为 Three.js r186，sRGB 输出，Renderer 的 ToneMapping 值对应 ACES，曝光为 0.9。但如果只看到这几个字段，就写成“最终效果统一经过 ACES”，仍然会漏掉材质自己的处理。&lt;/p&gt;
+&lt;p&gt;当前主要身体路径的输出模式为 bypass：它跳过通用色调映射及那一段曝光处理，但保留显示颜色转换。脸部和眼部的 &lt;code&gt;outputTransform&lt;/code&gt; 也处于关闭状态。材质修改过的实际执行路径，优先于 Renderer 面板上的名称。&lt;/p&gt;
+&lt;p&gt;这会影响对颜色差异的判断。底色是否先解码、色板颜色怎样进入线性计算、MatCap 是否手动解码、哪些材质跳过色调映射，都必须连起来看。把所有分支统一放进一个新的 ACES 输出，可能改变原先已经组织好的明暗和反光。&lt;/p&gt;
+&lt;p&gt;下面是本次基准中值得一起记录的状态：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;项目&lt;/th&gt;
+          &lt;th&gt;当前记录&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;模式与画质&lt;/td&gt;
+          &lt;td&gt;ZZZ Global，High&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;内部画布&lt;/td&gt;
+          &lt;td&gt;2880 × 2000，DPR 2&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;相机视角&lt;/td&gt;
+          &lt;td&gt;FOV 35°，各组位置另存&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;主光方位与仰角&lt;/td&gt;
+          &lt;td&gt;38.7°、47.6°；脸部光向实验另行注明&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;Renderer 曝光&lt;/td&gt;
+          &lt;td&gt;0.9；主要材质有输出绕过逻辑&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;描边全局倍率&lt;/td&gt;
+          &lt;td&gt;1&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;材质边缘光强度&lt;/td&gt;
+          &lt;td&gt;10，白色总调制，另有分组参数&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;投影与模板阴影&lt;/td&gt;
+          &lt;td&gt;开启&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;屏幕深度边缘光&lt;/td&gt;
+          &lt;td&gt;关闭&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;Bloom&lt;/td&gt;
+          &lt;td&gt;关闭&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;主要发光分支&lt;/td&gt;
+          &lt;td&gt;当前配置关闭&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;附加 SH 环境测试&lt;/td&gt;
+          &lt;td&gt;关闭&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;角色光照曲线&lt;/td&gt;
+          &lt;td&gt;关闭&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;场景里仍有主光、补光和半球光对象，但主要 NPR 分支并不都像标准 PBR 那样，把灯对象的强度直接线性乘进全身。主光方向、分组色板、MatCap 和材质输出各自承担作用。记录灯对象状态之后，还要知道哪个分支真正读取了它。&lt;/p&gt;
+&lt;p&gt;完整相机、灯光、纹理绑定、材质状态和各组开关都放在学习资料中。这样以后重新比较，就不必靠肉眼猜当时的曝光或光向。&lt;/p&gt;
+&lt;h2 id=&#34;十五-从这个案例提炼出来的方法&#34;&gt;十五 从这个案例提炼出来的方法
+&lt;/h2&gt;&lt;p&gt;把这套实现与&lt;a class=&#34;link&#34; href=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/&#34; &gt;少前2的艾莫图书馆案例&lt;/a&gt;放在一起看，能发现一些相近的组织思路，也能看清不能通用的细节。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;数据分类先于统一公式。&lt;/strong&gt; 两边都有按部位或区域分流的过程，但少前2更多依赖材质分类和附加字段，这里还大量使用图像分类与顶点编码。研究新游戏时，先确定分类存在哪里，往往比先挑一个通用 Shader 更有价值。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;明暗与材料反光分别组织。&lt;/strong&gt; 脸部、衣料和头发先保留各自的明暗约束，再用高光、MatCap、金属控制和遮罩表达材料差异。想改变金属感，不一定应该去改整个人物的阴影阈值。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;美术设计会提前写进资源。&lt;/strong&gt; SDF、明暗偏置、高光遮罩和描边权重，把一部分视觉决定存在图片或顶点里。还原时既要保留数据，也要保留数值解释、坐标系和过滤方式。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;额外绘制负责一些主着色器无法独立完成的关系。&lt;/strong&gt; 投影、模板接收、描边壳层都依赖绘制次序、深度或辅助数据。只搬主片元公式，缺少的输入不会自动出现。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;输出链和实际开关必须一起查。&lt;/strong&gt; 少前2案例的屏幕深度边缘光在参与合成，这个案例对应分支却关闭；Renderer 写着 ACES，主要材质也仍可能绕过它。观察与代码阅读结合起来，才能知道画面到底由哪些部分组成。&lt;/p&gt;
+&lt;p&gt;这些思路可以复用，具体的通道和公式则需要重新验证。尤其是 LightTex、SDF、MatCap 这样的名字，相同名称并不保证相同输入约定。&lt;/p&gt;
+&lt;h2 id=&#34;来源与可复查资料&#34;&gt;来源与可复查资料
+&lt;/h2&gt;&lt;p&gt;本次读取日期为 2026 年 12 月 10 日，主体资料包括 &lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/?character=hoshimi-miyabi&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;ZZZ Studio 星见雅查看页&lt;/a&gt;、&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/models/hoshimi-miyabi/model.glb&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;模型 GLB&lt;/a&gt;、&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/api/zzz-global?model=8bcbd315e2053162ff55307f6c9527a25afd3cede0432892f3abd13643724c39&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;对应模型的材质配置&lt;/a&gt;、&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/_app/immutable/chunks/D4Zv7gQ7.js&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;材质与辅助绘制模块&lt;/a&gt;、&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/_app/immutable/chunks/ejgH_cLi.js&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;视口与输出模块&lt;/a&gt;及&lt;a class=&#34;link&#34; href=&#34;https://zzz.0b05.com/_app/immutable/chunks/B38ZAnAz.js&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;基础材质控制模块&lt;/a&gt;。网页后续可能更新，学习包保留了本次文件与校验值。&lt;/p&gt;
+&lt;p&gt;随附资料包含模型、5 张 GLB 内嵌图像、23 张附加材质图像、源配置、材质参数摘要、网页脚本快照、辅助描边数据和实验原图。&lt;code&gt;runtime-state.json&lt;/code&gt; 对应正文基准，&lt;code&gt;capture-states.json&lt;/code&gt; 记录逐张实验状态，&lt;code&gt;render-config.json&lt;/code&gt; 补充完整材质状态；它们与 &lt;code&gt;contract.json&lt;/code&gt; 一起构成此次记录。学习包面向静态渲染研究，没有打包完整动画库或独立离线查看器。&lt;/p&gt;
+&lt;p&gt;HoyoToon 的绝区零分支可以继续作为交叉阅读资料；涉及本文画面、通道和参数的结论，以这里的具体角色资源和实际运行分支为依据。&lt;/p&gt;
+&lt;p&gt;角色及相关美术资源权利归原权利人，网页实现归其作者。本文配图为网页效果截图和资源通道可视化，用于渲染学习与实现分析。&lt;/p&gt;
+</description>
+        </item>
+        <item>
+        <title>少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程</title>
+        <link>https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/</link>
+        <pubDate>Thu, 10 Dec 2026 00:00:00 +0800</pubDate>
+        
+        <guid>https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/</guid>
+        <description>&lt;img src="https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7.png" alt="Featured image of post 少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程" /&gt;&lt;h2 id=&#34;前言&#34;&gt;前言
+&lt;/h2&gt;&lt;p&gt;最近在找不同游戏的在线角色渲染，想把以前自己做过、却没有好好记录的效果还原，慢慢整理成一组学习笔记。&lt;/p&gt;
+&lt;p&gt;少前2这边最后选了&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/turnaround&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;艾莫图书馆的角色查看器&lt;/a&gt;。第一次打开时，我还觉得效果有些不对，后来切到高画质，才发现第一眼的判断受默认渲染分辨率影响很大。细线、眼睛边缘、衣服印花和高光的清晰度恢复之后，材质的观感也跟着好了不少。&lt;/p&gt;
+&lt;p&gt;这次以可露凯「速度之星」为例，记录这个 Three.js 查看器怎样组织角色资源、贴图通道和着色流程。讨论的对象是艾莫当前公开的网页复现；其中有导出资源保留的参数，也有网页自己补充的色阶、光照和后处理，不能把整套实现直接当成官方引擎的原始 Shader。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7.png&#34;
+	width=&#34;2880&#34;
+	height=&#34;2000&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7_hu_d59411d9ca54494c.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7_hu_fee453cc9e54f7f8.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;可露凯速度之星在艾莫查看器中的高画质效果&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;144&#34;
+		data-flex-basis=&#34;345px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;看完这个案例，我觉得最值得带走的是：&lt;strong&gt;材质分类本身就是渲染数据；同一张贴图落到不同分类上，走的着色路径可以完全不同。&lt;/strong&gt; 加上脸部、头发、眼睛和轮廓各自的处理，才组成最后的角色效果。&lt;/p&gt;
+&lt;h2 id=&#34;一-先把画质和材质问题分开&#34;&gt;一 先把画质和材质问题分开
+&lt;/h2&gt;&lt;p&gt;查看器的预览画质默认是 &lt;code&gt;balanced&lt;/code&gt;，也会记住本地上次选择。三个预设在当前脚本中有这样的限制：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;预设&lt;/th&gt;
+          &lt;th&gt;目标帧率&lt;/th&gt;
+          &lt;th&gt;分辨率倍率上限&lt;/th&gt;
+          &lt;th&gt;总像素预算&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;Low&lt;/td&gt;
+          &lt;td&gt;20&lt;/td&gt;
+          &lt;td&gt;0.85&lt;/td&gt;
+          &lt;td&gt;1280 × 720&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;Balanced&lt;/td&gt;
+          &lt;td&gt;30&lt;/td&gt;
+          &lt;td&gt;1.25&lt;/td&gt;
+          &lt;td&gt;1600 × 900&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;High&lt;/td&gt;
+          &lt;td&gt;60&lt;/td&gt;
+          &lt;td&gt;2.0&lt;/td&gt;
+          &lt;td&gt;不设该项上限&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;倍率还会受到设备像素比、窗口面积和实际尺寸计算的约束。不能把 High 理解成所有设备都固定以两倍尺寸运行，也不能把这个选项当成“重新下载更高清的贴图”。&lt;/p&gt;
+&lt;p&gt;这组实测使用相同的 1440 × 1000 CSS 视口、DPR 2，固定角色姿态、相机和灯光。Balanced 时内部颜色目标是 1440 × 1000，High 时是 2880 × 2000。下面放大相同区域，比较的是内部渲染精度。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-quality-ec03b8f8.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;713&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-quality-ec03b8f8_hu_a27ed9a3bb7923ae.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-quality-ec03b8f8_hu_340d7c17e6523efe.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;相同视口下的预览画质对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;235&#34;
+		data-flex-basis=&#34;565px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;画质不足时，眼线和描边会更容易出现台阶，窄高光会丢失细节，精细印花也会显得发糊。这几项刚好又很影响二次元角色的精致感，所以我会先确认内部渲染尺寸，再判断材质是否做错。&lt;/p&gt;
+&lt;p&gt;高画质也没有改变资源本身的分辨率。例如这件服装的身体底图是 2048 × 2048，而共享 ORM 是 512 × 512。屏幕变清晰之后，贴图原本的细节上限仍然存在。预设定义和尺寸计算都能在&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;查看器脚本&lt;/a&gt;中对应到。&lt;/p&gt;
+&lt;h2 id=&#34;二-资源里除了贴图-还有材质的语义&#34;&gt;二 资源里除了贴图 还有材质的语义
+&lt;/h2&gt;&lt;p&gt;当前角色使用的&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/3d/ClukaySSR0101.glb&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;公开 GLB&lt;/a&gt;约 6.94 MB，包含 14 个材质和 21 张内嵌图像。先把图像全部摊开，比只盯着最终画面更容易理解它的组织方式。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/texture-overview-c04f0f7d.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1920&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/texture-overview-c04f0f7d_hu_4812106fb9ba32b.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/texture-overview-c04f0f7d_hu_14a1ed8d663dd740.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;角色 GLB 内全部图像及其尺寸&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;87&#34;
+		data-flex-basis=&#34;210px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;图像数量不等于着色效果的数量。多个材质会共享一张图像；一张图像也可以把多个标量输入装进不同通道。身体的普通衣料、透明衣料、皮肤和 &lt;code&gt;stocking&lt;/code&gt; 分区，就存在复用身体贴图的情况。&lt;/p&gt;
+&lt;p&gt;GLB 的材质 &lt;code&gt;extras.elmoNpr&lt;/code&gt; 还保留了额外信息。网页读取这些信息，再把 glTF 材质补成适合角色的版本：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;资源中的分类或字段&lt;/th&gt;
+          &lt;th&gt;网页使用方式&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;&lt;code&gt;face&lt;/code&gt;&lt;/td&gt;
+          &lt;td&gt;脸部 SDF、肤色色阶、专用亮度与粗糙度处理&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;&lt;code&gt;skin&lt;/code&gt;&lt;/td&gt;
+          &lt;td&gt;柔和的皮肤明暗过渡，覆盖部分 PBR 参数&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;&lt;code&gt;hair&lt;/code&gt;、&lt;code&gt;fringe&lt;/code&gt;&lt;/td&gt;
+          &lt;td&gt;头发高光、头发色阶；刘海还参与条件性的投影绘制&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;&lt;code&gt;cloth&lt;/code&gt;、&lt;code&gt;cloth_alpha&lt;/code&gt;&lt;/td&gt;
+          &lt;td&gt;衣料和配件着色；透明属性另行处理&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;&lt;code&gt;stocking&lt;/code&gt;&lt;/td&gt;
+          &lt;td&gt;视角相关的中心与边缘着色，以及额外轮廓柔光&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;&lt;code&gt;eye&lt;/code&gt;、&lt;code&gt;eye_add&lt;/code&gt;、&lt;code&gt;eye_mul&lt;/code&gt;&lt;/td&gt;
+          &lt;td&gt;眼睛底层、加法亮部和乘法压暗层&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;&lt;code&gt;rampTex&lt;/code&gt;、&lt;code&gt;sdfTex&lt;/code&gt;、&lt;code&gt;hairSpcTex&lt;/code&gt;&lt;/td&gt;
+          &lt;td&gt;引用额外的数据贴图&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;主体以 Three.js 的标准 PBR 材质为基础，通过 &lt;code&gt;onBeforeCompile&lt;/code&gt; 扩展着色器。它保留金属度、粗糙度、法线、AO 等输入，又按分类改变直接光、色阶、高光和轮廓。&lt;/p&gt;
+&lt;p&gt;这也是为什么只把模型加载出来，换成一个普通卡通材质，经常会“像这个角色，但味道不对”。原先分散在材质分类、附加参数、UV 和绘制顺序里的信息，还没有被使用起来。&lt;/p&gt;
+&lt;h2 id=&#34;三-身体贴图-必须按实际绑定解释通道&#34;&gt;三 身体贴图 必须按实际绑定解释通道
+&lt;/h2&gt;&lt;h3 id=&#34;底图的-rgb-和-a&#34;&gt;底图的 RGB 和 A
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-albedo-a9835428.png&#34;
+	width=&#34;1360&#34;
+	height=&#34;862&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-albedo-a9835428_hu_abbbd51810962d3a.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-albedo-a9835428_hu_a16c4bcff863f175.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;身体底图 RGB 与 A 通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;157&#34;
+		data-flex-basis=&#34;378px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;RGB 提供身体服装的颜色、印花和部分已经画进图里的细节。A 提供透明度输入，但最终是否透明，还要看材质的 &lt;code&gt;alphaMode&lt;/code&gt;。共享一张带 A 的图，不代表每个使用它的材质都会按这个 A 混合。&lt;/p&gt;
+&lt;p&gt;这个区别在分析半透明衣料和贴身服装时很重要：网格分区、UV 落点、材质分类和透明模式共同决定呈现。看到底图带透明通道，不能直接推断它是皮肤透色或某种布料散射算法。&lt;/p&gt;
+&lt;h3 id=&#34;当前导出文件是-orm&#34;&gt;当前导出文件是 ORM
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-orm-67db1428.png&#34;
+	width=&#34;1660&#34;
+	height=&#34;602&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-orm-67db1428_hu_6195262f6ea9f01.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-orm-67db1428_hu_2f320c8e3ad8638a.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;身体 ORM 的 RGB 与独立通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;275&#34;
+		data-flex-basis=&#34;661px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这组资源最容易让人看错的是名称。图像名字里保留了原来的 &lt;code&gt;_rmo&lt;/code&gt;，但当前 GLB 又把它标为 &lt;code&gt;g2_orm&lt;/code&gt;，实际还绑定到了 glTF 的金属粗糙度和遮蔽输入。按浏览器当前读取方式，应这样理解：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;通道&lt;/th&gt;
+          &lt;th&gt;当前导出文件的含义&lt;/th&gt;
+          &lt;th&gt;影响&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;R&lt;/td&gt;
+          &lt;td&gt;AO，环境遮蔽&lt;/td&gt;
+          &lt;td&gt;对遮蔽区域进行压暗；网页 NPR 明暗中还做了额外混合&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;G&lt;/td&gt;
+          &lt;td&gt;Roughness，粗糙度&lt;/td&gt;
+          &lt;td&gt;控制高光的分布与锐利程度，之后仍可能被分类覆盖&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;B&lt;/td&gt;
+          &lt;td&gt;Metallic，金属度&lt;/td&gt;
+          &lt;td&gt;影响金属反射与漫反射的组织，之后仍可能被分类覆盖&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;glTF 中，金属粗糙度纹理读取 G 和 B，遮蔽纹理读取 R；这几个输入在这里复用了同一张图。这个解释依据的是&lt;strong&gt;当前导出文件的绑定&lt;/strong&gt;。&lt;a class=&#34;link&#34; href=&#34;https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;glTF 材质约定&lt;/a&gt;也规定了对应通道。&lt;/p&gt;
+&lt;p&gt;因此，这张图可以用来讲艾莫网页怎样读取 ORM；至于游戏原始 RMO 的打包顺序、导出时是否做过反转或重排，需要继续查原始资源与转换器，不能靠遗留文件名补结论。&lt;/p&gt;
+&lt;h3 id=&#34;法线贴图已经是浏览器使用的版本&#34;&gt;法线贴图已经是浏览器使用的版本
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-normal-c3ee485a.png&#34;
+	width=&#34;1660&#34;
+	height=&#34;602&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-normal-c3ee485a_hu_a727ed4f864337fa.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/body-normal-c3ee485a_hu_cd1b419cbc9009c7.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;身体法线及 RGB 分量&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;275&#34;
+		data-flex-basis=&#34;661px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这里的 N 是当前 glTF 使用的切线空间法线图。RGB 表达法线方向的编码，着色时再解码并转换到计算光照的空间。R、G、B 不是三张独立的明暗遮罩。&lt;/p&gt;
+&lt;p&gt;同样，这也不直接证明游戏原包使用了相同的法线压缩格式。Unity 里常见的法线打包方式和浏览器导出的 RGB 法线，是两个需要分别核对的环节。&lt;/p&gt;
+&lt;p&gt;颜色空间也要一起记录。底色与当前头发高光的 RGB 按 sRGB 解释；ORM、法线和 SDF 属于数据输入，不能随手加一次颜色校正。把 G 通道读到了，和把它读成正确数值，仍然是两件事。&lt;/p&gt;
+&lt;h2 id=&#34;四-衣料与金属-pbr-输入经过了美术化重塑&#34;&gt;四 衣料与金属 PBR 输入经过了美术化重塑
+&lt;/h2&gt;&lt;p&gt;查看器不是给所有表面统一套两段明暗。它先保留标准物理材质的计算基础，再建立角色用的直接光分支。&lt;/p&gt;
+&lt;p&gt;漫反射这一侧，先由法线和光线计算半兰伯特值，再经过阈值与平滑处理，得到用于查色阶的明暗位置。脸、皮肤、头发和普通衣料使用不同的响应；AO 还会参与调制。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/ramp-map-ee7c26d5.png&#34;
+	width=&#34;1360&#34;
+	height=&#34;862&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/ramp-map-ee7c26d5_hu_b5de8c1025fcee33.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/ramp-map-ee7c26d5_hu_d206c56c6c812e8c.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;角色 Ramp 与默认 Ramp&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;157&#34;
+		data-flex-basis=&#34;378px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这里的 Ramp 也不是一张图从头包办。代码中先定义了按部位区分的五段色阶，再混合资源里的 Ramp。当前采样行，脸和皮肤使用 V = 0.52，头发使用 0.28，普通衣料等使用 0.08；纹理结果还受到保底值和混合权重限制。&lt;/p&gt;
+&lt;p&gt;于是，同一盏灯下，皮肤可以偏暖，头发有自己的暗部颜色，衣料则保留偏冷的灰色层次。想迁移这个效果，除了 Ramp 图片，还需要记录代码中的色阶和混合方式。&lt;/p&gt;
+&lt;p&gt;高光这一侧仍能看到 GGX 分布、几何遮蔽和 Schlick Fresnel 的计算，但结果又经过专门的高光色阶重塑。普通衣料和金属配件还会依据金属度、粗糙度补充受阈值控制的亮点。它保留了材质差异，同时让高光更服从角色的画面设计。&lt;/p&gt;
+&lt;p&gt;主方向光承担完整的角色色阶，其他灯光采用较克制的附加贡献。这样能避免每加一盏灯，就在脸和头发上重复出现一套抢眼的分界。这些都属于&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;网页材质扩展&lt;/a&gt;的一部分。&lt;/p&gt;
+&lt;h2 id=&#34;五-脸部-sdf-让阴影沿着设计好的形状变化&#34;&gt;五 脸部 SDF 让阴影沿着设计好的形状变化
+&lt;/h2&gt;&lt;p&gt;脸部如果完全跟随几何法线计算明暗，鼻梁、脸颊和嘴周围很容易出现不符合原画习惯的阴影。这个实现为脸单独使用了一张 SDF 数据图。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/face-sdf-48f831eb.png&#34;
+	width=&#34;1660&#34;
+	height=&#34;602&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/face-sdf-48f831eb_hu_aed14265b05b7ede.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/face-sdf-48f831eb_hu_4aeeaf537d10140d.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;脸部 SDF 四通道及当前读取范围&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;275&#34;
+		data-flex-basis=&#34;661px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这张资源有多个通道，但&lt;strong&gt;当前网页的脸部阴影判定读取 R&lt;/strong&gt;。不能把其他游戏的 G、B 通道用途直接搬过来，也不能因为贴图里有数据，就认定当前分支全部使用了它。&lt;/p&gt;
+&lt;p&gt;它的处理顺序可以整理成：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;从头骨骼的变换和绑定姿态得到头部前、右、上方向。&lt;/li&gt;
+&lt;li&gt;将头部前、右方向与主光方向投影到世界 XZ 平面。&lt;/li&gt;
+&lt;li&gt;用左右关系决定是否镜像 UV1 的横坐标。&lt;/li&gt;
+&lt;li&gt;读取 SDF.R，经过反正弦归一化与平方根重映射。&lt;/li&gt;
+&lt;li&gt;用头部与主光的前后关系生成阈值，再平滑比较，并加入主光相对头部上下方向的影响。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;这里至少有三层需要一起保留：贴图中的阴影形状、头部坐标系，以及阈值和曲线。如果只有图片，没有正确的头部方向，转头时阴影就会跑偏；坐标系正确而曲线不同，阴影推进的速度和范围也会改变。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-sdf-a8519f5f.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;848&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-sdf-a8519f5f_hu_ce3ecb06c94f55.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-sdf-a8519f5f_hu_5ee7f0acc25df4e9.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;当前正面机位的 SDF 与法线回退对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;198&#34;
+		data-flex-basis=&#34;475px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这组正面光照下的差异比较轻，适合观察脸颊与下颌的局部变化。左图关闭 SDF 后走的是脸部法线回退路径，仍然有明暗；它不是一张“关闭所有脸部阴影”的图。SDF 的完整行为更适合在固定姿态下连续旋转主光查看。&lt;/p&gt;
+&lt;p&gt;帽檐和刘海造成的遮挡还需要另一套输入。网页为满足条件的不透明刘海准备了 512 × 512 深度目标，再由脸部投影采样；接收端使用四个邻近深度比较，混合偏暖的遮挡色。常规几何投影也会影响画面，所以最终脸上可见的阴影，不能全归给 SDF。&lt;/p&gt;
+&lt;p&gt;另外，脚本有皮肤明暗交界处的暖色补偿分支，但这套角色的 face、skin 参数把对应开关关闭了。解释本次效果时，就不应该把它当成已经生效的贡献。&lt;/p&gt;
+&lt;h2 id=&#34;六-头发高光-rgb-与-a-甚至没有读同一套-uv&#34;&gt;六 头发高光 RGB 与 A 甚至没有读同一套 UV
+&lt;/h2&gt;&lt;p&gt;当前角色的头发和刘海带有明确的高光参数：强度约 3.0，视角位移约 0.05，RGB 选择 UV1。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/hair-mask-235f0061.png&#34;
+	width=&#34;1660&#34;
+	height=&#34;1074&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/hair-mask-235f0061_hu_ade13e52e008797d.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/hair-mask-235f0061_hu_db595935da0b5e2f.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;头发高光贴图的颜色与透明通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;154&#34;
+		data-flex-basis=&#34;370px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这张图的 RGB 提供高光颜色与形状。网页沿 UV1 采样，并根据世界空间观察方向的 Y 分量，给 V 加一个偏移。这样高光的位置能够对观察方向作出响应。&lt;/p&gt;
+&lt;p&gt;随后它又用 &lt;strong&gt;UV0&lt;/strong&gt; 读取同一张图的 A，把 A 与正向受光程度相乘，再与 RGB、强度、视角项和灯光颜色共同组合。当前这份高光图的 A 看起来接近整片白色，实际空间变化主要集中在 RGB；算法仍保留了 A 参与调制的路径。&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;输入&lt;/th&gt;
+          &lt;th&gt;当前角色的读取方式&lt;/th&gt;
+          &lt;th&gt;作用&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;RGB&lt;/td&gt;
+          &lt;td&gt;UV1，加视角相关 V 偏移&lt;/td&gt;
+          &lt;td&gt;组织高光颜色与形状&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;A&lt;/td&gt;
+          &lt;td&gt;UV0，不共用上面的偏移采样&lt;/td&gt;
+          &lt;td&gt;调制受光权重&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;强度&lt;/td&gt;
+          &lt;td&gt;约 3.0&lt;/td&gt;
+          &lt;td&gt;控制额外高光的量级&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;视角项、主光项&lt;/td&gt;
+          &lt;td&gt;当前法线、观察方向和光照&lt;/td&gt;
+          &lt;td&gt;进一步限制可见贡献&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;这类数据很容易在迁移时漏掉。贴图、参数都相同，如果把 RGB 和 A 统一改成 UV0，或者把第二套 UV 丢了，结果也可能完全不同。&lt;/p&gt;
+&lt;p&gt;正面帽檐下的机位，高光开关在本次截图中几乎没有可见差异。底图本来画进去的亮部也会保留，所以我不会拿头发上“还有白色”来证明动态高光在生效。判断它要结合 UV 覆盖、遮罩位置、观察角度和受光条件。&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;当前实现的高光分支&lt;/a&gt;比单张效果图更能说明这张贴图究竟怎样被使用。&lt;/p&gt;
+&lt;h2 id=&#34;七-stocking-分类-重点是视角相关的中心与轮廓&#34;&gt;七 stocking 分类 重点是视角相关的中心与轮廓
+&lt;/h2&gt;&lt;p&gt;GLB 中保留了 &lt;code&gt;stocking&lt;/code&gt; 分类。这里沿用的是资源语义，不能仅凭名称就把当前白色服装的外观统一称为黑丝袜，也不能把整条裤装都当成这个分区。&lt;/p&gt;
+&lt;p&gt;这个分支与普通衣料复用了身体底图、法线和 ORM，但网页又覆盖了金属度与粗糙度：金属度设为 0，粗糙度设为 0.78。它还利用观察方向构造 Fresnel 权重，在中心色和边缘色之间过渡。&lt;/p&gt;
+&lt;p&gt;当前保存的参数为：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;参数&lt;/th&gt;
+          &lt;th&gt;当前值，保留三位小数&lt;/th&gt;
+          &lt;th&gt;作用&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;Center&lt;/td&gt;
+          &lt;td&gt;(1.000, 0.872, 0.886)&lt;/td&gt;
+          &lt;td&gt;偏正视区域的颜色输入&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;Falloff&lt;/td&gt;
+          &lt;td&gt;(0.979, 0.979, 0.979)&lt;/td&gt;
+          &lt;td&gt;掠射区域的颜色输入&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;Power&lt;/td&gt;
+          &lt;td&gt;1.930&lt;/td&gt;
+          &lt;td&gt;控制从中心向边缘过渡的形状&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;计算时这些颜色还会被缩放、限制范围。中心与边缘混色使用未经过细节法线扰动的视空间顶点法线，以得到比较稳定的大形体过渡；输出端又补了一层随 Fresnel 增强的柔光。&lt;/p&gt;
+&lt;p&gt;所以这部分的观感，不能只靠调 ORM 的 G 通道来概括。网页额外加入的视角染色、参数覆盖与轮廓柔光，都参与了它的材质设计。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-stocking-e06e8386.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1196&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-stocking-e06e8386_hu_175ab3de31962700.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-stocking-e06e8386_hu_5ec692e56d3374cc.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;上身实际 stocking 分区的分类切换对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;140&#34;
+		data-flex-basis=&#34;337px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;最初对着腿部切换这个分类时，本次截图没有出现可见差异。补拍上身后，变化集中到了身体的其他分区。这提醒我：材质名里的 stocking 是分类线索，实际覆盖范围还要回到网格、UV 和可见像素上确认。上图固定了同一组相机、姿态和光照，只把该分区改走普通衣料分支；粗糙度等运行时覆盖仍然保留，因此也不是把所有丝袜处理逐项全部关闭。&lt;/p&gt;
+&lt;h2 id=&#34;八-眼睛分层合成-加法和乘法各有任务&#34;&gt;八 眼睛分层合成 加法和乘法各有任务
+&lt;/h2&gt;&lt;p&gt;眼睛这边，当前资源分成了底层 &lt;code&gt;eye&lt;/code&gt;、亮部 &lt;code&gt;eye_add&lt;/code&gt; 和压暗层 &lt;code&gt;eye_mul&lt;/code&gt;。其中加法层和乘法层复用 Eye Blend 图像，配合各自的网格、UV 和参数。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/eye-layers-1767f7b8.png&#34;
+	width=&#34;1250&#34;
+	height=&#34;602&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/eye-layers-1767f7b8_hu_eb0205087a04957d.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/eye-layers-1767f7b8_hu_b0cf64d0a57ff4ba.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;眼睛底图与混合层的贴图&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;207&#34;
+		data-flex-basis=&#34;498px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;底层负责主要眼部颜色和虹膜。额外亮部采用自定义加法混合，当前强度约 1.42，还受主光朝向调制；压暗层采用自定义乘法混合，当前强度约 0.264。&lt;/p&gt;
+&lt;p&gt;这两层的 RGB 混合分别接近“向已有颜色增加亮部”和“用可控乘数压暗已有颜色”。透明度通道则通过单独的混合因子保留目标值。因而不能把它们统一理解成普通的 SrcAlpha 透明贴片，也不能只看 Eye Blend 的 A 来判断最终强度。&lt;/p&gt;
+&lt;p&gt;绘制状态同样是效果的一部分：覆盖层关闭深度写入，使用明确的绘制顺序，并在最终调色前参与颜色合成。只抄亮度公式而遗漏深度与排序，叠加关系仍可能出错。&lt;/p&gt;
+&lt;p&gt;这一套解释的是眼部自身的分层高光与阴影。它和某些实现里“隔着刘海保留眼睛可读性”的眼透合成，需要分别追踪输入和合成位置，不能因为最终都让眼睛更清晰，就当作同一种技术。&lt;/p&gt;
+&lt;h2 id=&#34;九-暗描边和亮轮廓来自不同路径&#34;&gt;九 暗描边和亮轮廓来自不同路径
+&lt;/h2&gt;&lt;h3 id=&#34;背面扩张描边&#34;&gt;背面扩张描边
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-outline-afb72471.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1115&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-outline-afb72471_hu_174d4c2a880f570e.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-outline-afb72471_hu_4efdeb3a13635fb3.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;描边副本开启与关闭&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;150&#34;
+		data-flex-basis=&#34;361px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;网页创建共享骨骼与形变的网格副本，绘制背面，并沿变换到视空间的法线扩张。它还按量化后的顶点位置平均法线，生成平滑描边法线，以减轻分裂法线造成的轮廓裂缝。&lt;/p&gt;
+&lt;p&gt;宽度受到部位系数、材质参数、全局缩放、相机距离和顶点色 A 的共同影响。顶点色在这里属于辅助数据，网页还特意避免让它直接乘进底色，防止编码数据把角色染暗。&lt;/p&gt;
+&lt;p&gt;眼睛、睫毛和部分透明或特殊部位有排除规则；刘海是否描边也看材质宽度条件。这个做法适合让不同部位分别控制轮廓，但当前距离补偿和宽度限制并不是严格的恒定像素宽度。&lt;/p&gt;
+&lt;h3 id=&#34;材质边缘光与深度边缘光&#34;&gt;材质边缘光与深度边缘光
+&lt;/h3&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-rim-fb9a3711.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;992&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-rim-fb9a3711_hu_6ef3eb1de5111cfa.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-rim-fb9a3711_hu_cb097947dacb91aa.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;共享边缘光强度关闭与开启的对照&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;169&#34;
+		data-flex-basis=&#34;406px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;亮轮廓有两条来源。材质内部根据法线和观察方向的 Fresnel，再结合主光朝向限制边缘；屏幕合成阶段还读取角色深度，沿主光相关方向偏移采样，通过线性深度差生成边缘权重。&lt;/p&gt;
+&lt;p&gt;后者需要一个与当前相机对应的独立深度目标，并依赖采样偏移、近远裁剪面和深度差阈值。只保留 Fresnel 公式，无法代替这张深度图。&lt;/p&gt;
+&lt;p&gt;这组实验将共享的 &lt;code&gt;uRimStrength&lt;/code&gt; 设为 0，因此同时压掉了两条路径的贡献。图中显示的是它们的合计变化，不能单独拿来量化屏幕深度边缘光。&lt;/p&gt;
+&lt;p&gt;暗描边和亮边缘可以出现在相近位置，但调节任务不同。轮廓过粗时查描边扩张与顶点权重，轮廓发白或亮边断裂时，再查材质光照和屏幕深度输入，会更容易定位问题。&lt;/p&gt;
+&lt;h2 id=&#34;十-最后的画面还依赖渲染目标与颜色输出&#34;&gt;十 最后的画面还依赖渲染目标与颜色输出
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-pipeline-8405a1a3.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;860&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-pipeline-8405a1a3_hu_b380e8f9b1a237d0.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-pipeline-8405a1a3_hu_7ce2149372c9327a.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;网页 NPR 渲染流程示意&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;195&#34;
+		data-flex-basis=&#34;468px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;主颜色首先绘制到半浮点 HDR 目标，WebGL2 条件下使用四重 MSAA；随后准备独立的角色深度。房间模式还有额外的探针、深度、AO 和调色路径，按场景与配置启用。&lt;/p&gt;
+&lt;p&gt;屏幕后处理把几个贡献合在一起：有界的五点锐化、深度边缘光、小范围 Glare、条件性的房间 AO，再到色调映射、对比度与 sRGB 输出。&lt;/p&gt;
+&lt;p&gt;这里的 Glare 采用邻近采样与亮度阈值，不应直接称为某个现成 Bloom Pass；锐化也属于脚本自己的近似处理。名字相似的后处理，只要输入、核大小、阈值或工作色彩空间不同，就可能产生不同结果。&lt;/p&gt;
+&lt;p&gt;房间模式还支持九项球谐系数描述的间接光，以及带权重的 LUT 调色。探针用来改变间接照明，LUT 在颜色输出端改变色调，两者解决的问题不同。本次对照选择 dark 舞台，没有加载房间，因此房间探针、房间 AO 和房间 LUT 不应被算进这些截图的贡献。&lt;/p&gt;
+&lt;p&gt;这也解释了为什么有时材质和参数都搬过去了，整体看着却灰、脏或过曝：HDR 颜色进入怎样的色调映射、曝光和显示变换，会改变高光是否保留、暗部是否堵塞，以及肤色最后落在哪里。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-preset-41213069.png&#34;
+	width=&#34;1680&#34;
+	height=&#34;1171&#34;
+	srcset=&#34;https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-preset-41213069_hu_853ca4adf953e650.png 480w, https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/compare-preset-41213069_hu_29fc45632e789367.png 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;网页 PBR 与 NPR 整套预设的比较&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;143&#34;
+		data-flex-basis=&#34;344px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;最后补一张网页 PBR 与 NPR 预设对比。这个按钮同时改变着色混合、描边、灯光、环境与输出配置，所以这里比较的是整套预设。它能帮助观察成片差异，却不能用来宣称“某一个 NPR 函数单独产生了全部变化”。&lt;/p&gt;
+&lt;h2 id=&#34;十一-把这套方法用到其他游戏&#34;&gt;十一 把这套方法用到其他游戏
+&lt;/h2&gt;&lt;p&gt;这个案例和前面接触到的其他角色展示放在一起，能看出一些常见组织方式。真正共通的地方，往往比某条 Shader 公式更上层。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第一层是材质语义。&lt;/strong&gt; 脸、皮肤、头发、眼睛、衣料和金属通常需要不同约束。语义可能存在材质名、子网格、ID 图、顶点色或附加参数里。研究一个新游戏时，应先找出它把分类存在哪里，再决定分支怎样迁移。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第二层是 PBR 与美术控制并存。&lt;/strong&gt; 粗糙度、金属度、法线和环境照明继续提供材质差异；Ramp、阈值、特殊高光和脸部阴影则约束画面风格。最终效果常常来自两者共同作用，单纯在“全 PBR”和“两段卡通”之间选择，很难覆盖这些角色的需要。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第三层是形状被提前设计。&lt;/strong&gt; 脸部 SDF、高光遮罩、描边顶点权重，都把一部分视觉决定写进资源。Shader 负责根据光照和视角读取这些决定。迁移时既要保留数据，也要保留它原来的 UV、坐标系和数值解释。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第四层是轮廓与可读性独立处理。&lt;/strong&gt; 背面扩张、屏幕深度边缘光、眼部叠加、刘海投影，都在主光照之外补充角色表达。它们往往依赖额外绘制、排序和中间纹理，因此效果还原也需要还原绘制依赖。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;第五层是输出参与风格。&lt;/strong&gt; 分辨率、抗锯齿、曝光、Glare、色调映射和 LUT，都会影响读到的颜色与细节。比较两个实现之前，应尽量统一相机、姿态、主光和输出条件，再逐项观察。&lt;/p&gt;
+&lt;p&gt;这些共性可以作为查新项目的顺序，但不能用来替代具体游戏的证据。例如两边都叫 SDF，读取的通道和阈值曲线仍可能不同；两边都有眼睛覆盖层，合成的对象与目的也可能不同。把这种差异保留下来，才是特定游戏还原案例比通用材质演示更值得研究的地方。&lt;/p&gt;
+&lt;h2 id=&#34;十二-下次继续验证时-要留下哪些记录&#34;&gt;十二 下次继续验证时 要留下哪些记录
+&lt;/h2&gt;&lt;p&gt;以后继续扩展到 Unity 或 UE，我会先保存一组能复查的基准，再逐项迁移：&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;记录&lt;/th&gt;
+          &lt;th&gt;为什么要留&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;原始导出文件与校验值&lt;/td&gt;
+          &lt;td&gt;避免网页更新后，资源已变而笔记仍沿用旧结论&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;贴图绑定、通道、颜色空间、UV 集&lt;/td&gt;
+          &lt;td&gt;保证读取到的是相同语义与数值&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;每个材质的分类与实际参数&lt;/td&gt;
+          &lt;td&gt;识别导出参数和运行时覆盖的差别&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;相机、姿态、主光与舞台&lt;/td&gt;
+          &lt;td&gt;建立可以比较的画面条件&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;颜色、深度与辅助目标的尺寸&lt;/td&gt;
+          &lt;td&gt;排查边缘光、锐化和清晰度差异&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;曝光、色调映射与调色配置&lt;/td&gt;
+          &lt;td&gt;保留最终输出关系&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;这次整理已经把 GLB、内嵌贴图、网页脚本快照、实际绑定参数和实验截图放进随附学习资料。文章里的通道图由这份导出数据拆分，开关截图使用独立的后台浏览器生成，没有改动网页服务端资源。&lt;/p&gt;
+&lt;h2 id=&#34;来源与实验范围&#34;&gt;来源与实验范围
+&lt;/h2&gt;&lt;p&gt;主体依据为 2026 年 12 月 10 日读取的&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/turnaround?d=ClukaySSR0101&amp;amp;stage=dark&amp;amp;cam=upper&amp;amp;lang=en&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;艾莫图书馆角色查看器&lt;/a&gt;、&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;查看器脚本快照对应地址&lt;/a&gt;及&lt;a class=&#34;link&#34; href=&#34;https://elmolibrary.com/theater/3d/ClukaySSR0101.glb&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;可露凯速度之星 GLB&lt;/a&gt;。标准通道说明参考 &lt;a class=&#34;link&#34; href=&#34;https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;glTF 2.0 材质规范&lt;/a&gt;。网页和资源后续可能更新，随附资料的清单记录了本次文件校验值。&lt;/p&gt;
+&lt;p&gt;固定机位实验采用 1440 × 1000 CSS 视口、DPR 2、dark 舞台与 NPR 模式；高画质内部尺寸为 2880 × 2000。主光强度为 1.28，共享边缘光强度为 0.65。相机和主光的完整位置、每个材质的运行时输入保存在 &lt;code&gt;runtime-state.json&lt;/code&gt; 与 &lt;code&gt;capture-states.json&lt;/code&gt;，无需从截图反推。&lt;/p&gt;
+&lt;p&gt;文中图像为角色资源的通道可视化和网页效果截图，角色及相关美术资源权利归原权利人，查看器实现归其作者。本文用于渲染学习与实现分析。&lt;/p&gt;
+</description>
+        </item>
+        <item>
         <title>Three.js 也能还原终末地的角色效果？从小刻的贴图通道拆起</title>
         <link>https://axppk.github.io/p/endfield-threejs-character-rendering/</link>
         <pubDate>Fri, 04 Dec 2026 00:00:00 +0800</pubDate>

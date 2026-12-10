@@ -1,0 +1,1629 @@
+<!DOCTYPE html>
+<html lang="zh-cn" dir="ltr">
+    <head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'><meta name='description' content="以可露凯速度之星为例，从高画质对照出发，拆解 ORM、脸部 SDF、头发高光、眼部合成、丝袜分类、描边及屏幕后处理。">
+<title>少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程</title>
+
+<link rel='canonical' href='https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/'>
+
+<link rel="stylesheet" href="/scss/style.min.066abf251d99dd35534f343c65cd021f8b6d6ca4c16055e1a0e297fdc30637df.css"><meta property='og:title' content="少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程">
+<meta property='og:description' content="以可露凯速度之星为例，从高画质对照出发，拆解 ORM、脸部 SDF、头发高光、眼部合成、丝袜分类、描边及屏幕后处理。">
+<meta property='og:url' content='https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/'>
+<meta property='og:site_name' content='KKPT的个人博客'>
+<meta property='og:type' content='article'><meta property='article:section' content='Post' /><meta property='article:tag' content='Rendering' /><meta property='article:tag' content='Shader' /><meta property='article:tag' content='Three.js' /><meta property='article:tag' content='NPR' /><meta property='article:tag' content='少女前线2' /><meta property='article:published_time' content='2026-12-10T00:00:00&#43;08:00'/><meta property='article:modified_time' content='2026-12-10T13:22:28&#43;08:00'/><meta property='og:image' content='https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7.png' />
+<meta name="twitter:title" content="少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程">
+<meta name="twitter:description" content="以可露凯速度之星为例，从高画质对照出发，拆解 ORM、脸部 SDF、头发高光、眼部合成、丝袜分类、描边及屏幕后处理。"><meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content='https://axppk.github.io/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7.png' />
+    <link rel="shortcut icon" href="/favicon.ico" />
+
+<style>
+    @font-face {
+        font-family: "KKPT Rounded";
+        src: url(/font/KKPTRounded.6e1e615348b0f33fc00bb91e89d7a4904f12ee7c145b133641ca0113942e4a6a.woff2) format("woff2");
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+    }
+    :root {
+        --base-font-family: "KKPT Rounded", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+        --code-font-family: "Cascadia Mono", Consolas, "SFMono-Regular", "PingFang SC", "Microsoft YaHei", monospace;
+    }
+</style>
+
+    </head>
+    <body class="article-page template-reading toc-unnumbered">
+    <script>
+        (function() {
+            const colorSchemeKey = 'StackColorScheme';
+            if(!localStorage.getItem(colorSchemeKey)){
+                localStorage.setItem(colorSchemeKey, "auto");
+            }
+        })();
+    </script><script>
+    (function() {
+        const colorSchemeKey = 'StackColorScheme';
+        const colorSchemeItem = localStorage.getItem(colorSchemeKey);
+        const supportDarkMode = window.matchMedia('(prefers-color-scheme: dark)').matches === true;
+
+        if (colorSchemeItem == 'dark' || colorSchemeItem === 'auto' && supportDarkMode) {
+            
+
+            document.documentElement.dataset.scheme = 'dark';
+        } else {
+            document.documentElement.dataset.scheme = 'light';
+        }
+    })();
+</script>
+<div class="container main-container flex on-phone--column extended"><aside class="sidebar left-sidebar sticky ">
+    <button class="hamburger hamburger--spin" type="button" id="toggle-menu" aria-label="切换菜单">
+        <span class="hamburger-box">
+            <span class="hamburger-inner"></span>
+        </span>
+    </button>
+
+    <header>
+        
+            
+            <figure class="site-avatar">
+                <a href="/">
+                
+                    <picture>
+                        <source media="(prefers-reduced-motion: reduce)" srcset="/img/muzimi-still.webp">
+                        <img src="/img/muzimi.webp" width="152" height="152" class="site-logo" decoding="async" alt="Avatar">
+                    </picture>
+                
+                </a>
+                
+                    <span class="emoji">🍥</span>
+                
+            </figure>
+            
+        
+        
+        <div class="site-meta">
+            <h1 class="site-name"><a href="/">KKPT的个人博客</a></h1>
+            <h2 class="site-description">KKPT个人博客</h2>
+        </div>
+    </header><ol class="menu-social">
+            
+                <li>
+                    <a 
+                        href='https://github.com/axppk'
+                        target="_blank"
+                        title="GitHub"
+                        rel="me"
+                    >
+                        
+                        
+                            <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-brand-github" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+  <path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5" />
+</svg>
+
+
+
+                        
+                    </a>
+                </li>
+            
+                <li>
+                    <a 
+                        href='https://www.aplaybox.com/u/342878629'
+                        target="_blank"
+                        title="模之屋"
+                        rel="me"
+                    >
+                        
+                        
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M7 7 4.5 3.5A1 1 0 0 0 3 4.3V11m14-4 2.5-3.5a1 1 0 0 1 1.5.8V11"/>
+  <rect x="3" y="7" width="18" height="13" rx="4"/>
+  <path d="M7.5 13h.01m9 0h.01M10.5 15.5l1.5 1 1.5-1"/>
+</svg>
+
+                        
+                    </a>
+                </li>
+            
+                <li>
+                    <a 
+                        href='https://www.zhihu.com/people/bilan-40-49'
+                        target="_blank"
+                        title="知乎"
+                        rel="me"
+                    >
+                        
+                        
+                            <!-- Tabler Icons · https://tabler.io/icons/icon/brand-zhihu -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M14 6h6v12h-2l-2 2l-1 -2h-1l0 -12M4 12h6.5M10.5 6h-5M6 4c-.5 2.5 -1.5 3.5 -2.5 4.5M8 6v7c0 4.5 -2 5.5 -4 7M11 18l-3 -5"/>
+</svg>
+
+                        
+                    </a>
+                </li>
+            
+        </ol><ol class="menu" id="main-menu">
+        
+        
+        
+        <li >
+            <a href='/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-home" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <polyline points="5 12 3 12 12 3 21 12 19 12" />
+  <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" />
+  <path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6" />
+</svg>
+
+
+
+                
+                <span>主页 | Home</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/%E8%A7%84%E5%88%92-planning/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-user" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="7" r="4" />
+  <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
+</svg>
+
+
+
+                
+                <span>规划 | Planning</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/vibe/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-clock" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="12" r="9" />
+  <polyline points="12 7 12 12 15 15" />
+</svg>
+
+
+
+                
+                <span>时间线 | Timeline</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/search/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-search" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="10" cy="10" r="7" />
+  <line x1="21" y1="21" x2="15" y2="15" />
+</svg>
+
+
+
+                
+                <span>搜索 | Search</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/%E5%8F%8B%E6%83%85%E9%93%BE%E6%8E%A5-links/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-link" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <path d="M10 14a3.5 3.5 0 0 0 5 0l4 -4a3.5 3.5 0 0 0 -5 -5l-.5 .5" />
+  <path d="M14 10a3.5 3.5 0 0 0 -5 0l-4 4a3.5 3.5 0 0 0 5 5l.5 -.5" />
+</svg>
+
+
+
+                
+                <span>友情链接 | Links</span>
+            </a>
+        </li>
+        
+        <li class="menu-bottom-section">
+            <ol class="menu">
+
+                
+    
+    
+    
+        <li class="site-music">
+            <button class="site-music-button" type="button" popovertarget="site-music-player">
+                <span class="site-music-icon" aria-hidden="true">♫</span><span>听歌</span>
+            </button>
+            <div id="site-music-player" class="site-music-panel" popover="auto"
+                data-player-url="https://music.163.com/outchain/player?type=0&amp;id=2130626378&amp;auto=0&amp;height=328">
+                <header class="site-music-heading">
+                    <strong>网易云歌单</strong>
+                    <button type="button" popovertarget="site-music-player" popovertargetaction="hide" aria-label="收起播放器">×</button>
+                </header>
+                
+                    <div class="site-music-frame" data-loading>
+                        <div class="site-music-loading" role="status">
+                            <span class="site-music-spinner" aria-hidden="true"></span>
+                            <span>正在加载网易云歌单…</span>
+                        </div>
+                    </div>
+                
+                <a href="https://music.163.com/playlist?id=2130626378" target="_blank" rel="noopener noreferrer">在网易云音乐打开 ↗</a>
+            </div>
+        </li>
+    
+
+
+                
+                    <li id="dark-mode-toggle">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-toggle-left" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="8" cy="12" r="2" />
+  <rect x="2" y="6" width="20" height="12" rx="6" />
+</svg>
+
+
+
+                        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-toggle-right" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="16" cy="12" r="2" />
+  <rect x="2" y="6" width="20" height="12" rx="6" />
+</svg>
+
+
+
+                        <span>暗色模式</span>
+                    </li>
+                
+            </ol>
+        </li>
+    </ol>
+</aside>
+
+    
+    
+        <aside class="sidebar right-sidebar sticky">
+        
+            
+                
+    <section class="widget archives">
+        <div class="widget-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-hash" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <line x1="5" y1="9" x2="19" y2="9" />
+  <line x1="5" y1="15" x2="19" y2="15" />
+  <line x1="11" y1="4" x2="7" y2="20" />
+  <line x1="17" y1="4" x2="13" y2="20" />
+</svg>
+
+
+
+        </div>
+        <h2 class="widget-title section-title">目录</h2>
+        
+        <div class="widget--toc">
+            <nav id="TableOfContents">
+  <ol>
+    <li><a href="#前言">前言</a></li>
+    <li><a href="#一-先把画质和材质问题分开">一 先把画质和材质问题分开</a></li>
+    <li><a href="#二-资源里除了贴图-还有材质的语义">二 资源里除了贴图 还有材质的语义</a></li>
+    <li><a href="#三-身体贴图-必须按实际绑定解释通道">三 身体贴图 必须按实际绑定解释通道</a>
+      <ol>
+        <li><a href="#底图的-rgb-和-a">底图的 RGB 和 A</a></li>
+        <li><a href="#当前导出文件是-orm">当前导出文件是 ORM</a></li>
+        <li><a href="#法线贴图已经是浏览器使用的版本">法线贴图已经是浏览器使用的版本</a></li>
+      </ol>
+    </li>
+    <li><a href="#四-衣料与金属-pbr-输入经过了美术化重塑">四 衣料与金属 PBR 输入经过了美术化重塑</a></li>
+    <li><a href="#五-脸部-sdf-让阴影沿着设计好的形状变化">五 脸部 SDF 让阴影沿着设计好的形状变化</a></li>
+    <li><a href="#六-头发高光-rgb-与-a-甚至没有读同一套-uv">六 头发高光 RGB 与 A 甚至没有读同一套 UV</a></li>
+    <li><a href="#七-stocking-分类-重点是视角相关的中心与轮廓">七 stocking 分类 重点是视角相关的中心与轮廓</a></li>
+    <li><a href="#八-眼睛分层合成-加法和乘法各有任务">八 眼睛分层合成 加法和乘法各有任务</a></li>
+    <li><a href="#九-暗描边和亮轮廓来自不同路径">九 暗描边和亮轮廓来自不同路径</a>
+      <ol>
+        <li><a href="#背面扩张描边">背面扩张描边</a></li>
+        <li><a href="#材质边缘光与深度边缘光">材质边缘光与深度边缘光</a></li>
+      </ol>
+    </li>
+    <li><a href="#十-最后的画面还依赖渲染目标与颜色输出">十 最后的画面还依赖渲染目标与颜色输出</a></li>
+    <li><a href="#十一-把这套方法用到其他游戏">十一 把这套方法用到其他游戏</a></li>
+    <li><a href="#十二-下次继续验证时-要留下哪些记录">十二 下次继续验证时 要留下哪些记录</a></li>
+    <li><a href="#来源与实验范围">来源与实验范围</a></li>
+  </ol>
+</nav>
+        </div>
+    </section>
+
+            
+        
+        <section class="reading-lyrics reading-lyrics--desktop" data-reading-lyrics hidden aria-label="歌词">
+    <label class="reading-lyrics-toggle">
+        <span>歌词</span>
+        <input type="checkbox" aria-label="显示同步歌词" data-lyrics-toggle>
+    </label>
+    <div class="reading-lyrics-content" data-lyrics-content hidden>
+        <p class="reading-lyrics-status" data-lyrics-status></p>
+        <div class="reading-lyrics-lines" data-lyrics-lines></div>
+    </div>
+</section>
+
+    </aside>
+
+    
+
+            <main class="main full-width">
+    <article class="main-article reading-frame">
+        
+
+
+
+
+<header class="reading-header">
+    <h1>少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程</h1>
+    
+        <div class="reading-meta notebook-meta">
+            
+                <time datetime="2026-12-10"><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-calendar-time" width="56" height="56" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <path d="M11.795 21h-6.795a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4" />
+  <circle cx="18" cy="18" r="4" />
+  <path d="M15 3v4" />
+  <path d="M7 3v4" />
+  <path d="M3 11h16" />
+  <path d="M18 16.496v1.504l1 1" />
+</svg>2026-12-10</time>
+            
+            
+    <time class="article-updated" datetime="2026-12-10T13:22:28&#43;08:00" title="最后更新于 2026-12-10 13:22"><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-clock" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="12" r="9" />
+  <polyline points="12 7 12 12 15 15" />
+</svg>
+
+
+更新 2026-12-10</time>
+
+
+            
+                <span><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-text-count" width="56" height="56" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  
+  <!-- 纸张背景 -->
+  <rect x="4" y="4" width="16" height="16" rx="2" ry="2" />
+  <path d="M8 8h8" />
+  <path d="M8 12h8" />
+  <path d="M8 16h8" />
+</svg>本文共 6983 字</span>
+                <span><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-clock" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="12" r="9" />
+  <polyline points="12 7 12 12 15 15" />
+</svg>
+
+
+阅读时长: 14 分钟</span>
+            
+            
+                <span><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-tag" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <path d="M11 3L20 12a1.5 1.5 0 0 1 0 2L14 20a1.5 1.5 0 0 1 -2 0L3 11v-4a4 4 0 0 1 4 -4h4" />
+  <circle cx="9" cy="9" r="2" />
+</svg>
+
+
+<a href="/tags/rendering/">#Rendering</a><a href="/tags/shader/">#Shader</a><a href="/tags/three.js/">#Three.js</a><a href="/tags/npr/">#NPR</a><a href="/tags/%E5%B0%91%E5%A5%B3%E5%89%8D%E7%BA%BF2/">#少女前线2</a></span>
+            
+        </div>
+    
+
+    
+        <div class="reading-categories">
+            
+                <a href="/categories/%E6%8A%80%E6%9C%AF%E7%A0%94%E7%A9%B6/"><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-hash" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <line x1="5" y1="9" x2="19" y2="9" />
+  <line x1="5" y1="15" x2="19" y2="15" />
+  <line x1="11" y1="4" x2="7" y2="20" />
+  <line x1="17" y1="4" x2="13" y2="20" />
+</svg>
+
+
+技术研究</a>
+            
+        </div>
+    
+
+    <p class="reading-description">以可露凯速度之星为例，从高画质对照出发，拆解 ORM、脸部 SDF、头发高光、眼部合成、丝袜分类、描边及屏幕后处理。</p>
+
+    
+
+    
+        <div class="reading-cover">
+            
+                
+                
+                    
+                
+                <img src="/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7_hu_1515db13f845578b.png" width="1120" height="778" decoding="async" alt="">
+            
+        </div>
+    
+</header>
+
+
+        
+            <details class="reading-mobile-toc">
+                <summary>目录</summary>
+                <nav id="MobileTableOfContents">
+  <ol>
+    <li><a href="#前言">前言</a></li>
+    <li><a href="#一-先把画质和材质问题分开">一 先把画质和材质问题分开</a></li>
+    <li><a href="#二-资源里除了贴图-还有材质的语义">二 资源里除了贴图 还有材质的语义</a></li>
+    <li><a href="#三-身体贴图-必须按实际绑定解释通道">三 身体贴图 必须按实际绑定解释通道</a>
+      <ol>
+        <li><a href="#底图的-rgb-和-a">底图的 RGB 和 A</a></li>
+        <li><a href="#当前导出文件是-orm">当前导出文件是 ORM</a></li>
+        <li><a href="#法线贴图已经是浏览器使用的版本">法线贴图已经是浏览器使用的版本</a></li>
+      </ol>
+    </li>
+    <li><a href="#四-衣料与金属-pbr-输入经过了美术化重塑">四 衣料与金属 PBR 输入经过了美术化重塑</a></li>
+    <li><a href="#五-脸部-sdf-让阴影沿着设计好的形状变化">五 脸部 SDF 让阴影沿着设计好的形状变化</a></li>
+    <li><a href="#六-头发高光-rgb-与-a-甚至没有读同一套-uv">六 头发高光 RGB 与 A 甚至没有读同一套 UV</a></li>
+    <li><a href="#七-stocking-分类-重点是视角相关的中心与轮廓">七 stocking 分类 重点是视角相关的中心与轮廓</a></li>
+    <li><a href="#八-眼睛分层合成-加法和乘法各有任务">八 眼睛分层合成 加法和乘法各有任务</a></li>
+    <li><a href="#九-暗描边和亮轮廓来自不同路径">九 暗描边和亮轮廓来自不同路径</a>
+      <ol>
+        <li><a href="#背面扩张描边">背面扩张描边</a></li>
+        <li><a href="#材质边缘光与深度边缘光">材质边缘光与深度边缘光</a></li>
+      </ol>
+    </li>
+    <li><a href="#十-最后的画面还依赖渲染目标与颜色输出">十 最后的画面还依赖渲染目标与颜色输出</a></li>
+    <li><a href="#十一-把这套方法用到其他游戏">十一 把这套方法用到其他游戏</a></li>
+    <li><a href="#十二-下次继续验证时-要留下哪些记录">十二 下次继续验证时 要留下哪些记录</a></li>
+    <li><a href="#来源与实验范围">来源与实验范围</a></li>
+  </ol>
+</nav>
+            </details>
+        
+
+        <section class="reading-lyrics reading-lyrics--mobile" data-reading-lyrics hidden aria-label="歌词">
+    <label class="reading-lyrics-toggle">
+        <span>歌词</span>
+        <input type="checkbox" aria-label="显示同步歌词" data-lyrics-toggle>
+    </label>
+    <div class="reading-lyrics-content" data-lyrics-content hidden>
+        <p class="reading-lyrics-status" data-lyrics-status></p>
+        <div class="reading-lyrics-lines" data-lyrics-lines></div>
+    </div>
+</section>
+
+        <section class="article-content">
+    
+    
+    <h2 id="前言">前言
+</h2><p>最近在找不同游戏的在线角色渲染，想把以前自己做过、却没有好好记录的效果还原，慢慢整理成一组学习笔记。</p>
+<p>少前2这边最后选了<a class="link" href="https://elmolibrary.com/theater/turnaround"  target="_blank" rel="noopener"
+    >艾莫图书馆的角色查看器</a>。第一次打开时，我还觉得效果有些不对，后来切到高画质，才发现第一眼的判断受默认渲染分辨率影响很大。细线、眼睛边缘、衣服印花和高光的清晰度恢复之后，材质的观感也跟着好了不少。</p>
+<p>这次以可露凯「速度之星」为例，记录这个 Three.js 查看器怎样组织角色资源、贴图通道和着色流程。讨论的对象是艾莫当前公开的网页复现；其中有导出资源保留的参数，也有网页自己补充的色阶、光照和后处理，不能把整套实现直接当成官方引擎的原始 Shader。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7.png"
+	width="2880"
+	height="2000"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7_hu_d59411d9ca54494c.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7_hu_fee453cc9e54f7f8.png 1024w"
+	loading="lazy"
+	
+		alt="可露凯速度之星在艾莫查看器中的高画质效果"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="144"
+		data-flex-basis="345px"
+	
+></p>
+<p>看完这个案例，我觉得最值得带走的是：<strong>材质分类本身就是渲染数据；同一张贴图落到不同分类上，走的着色路径可以完全不同。</strong> 加上脸部、头发、眼睛和轮廓各自的处理，才组成最后的角色效果。</p>
+<h2 id="一-先把画质和材质问题分开">一 先把画质和材质问题分开
+</h2><p>查看器的预览画质默认是 <code>balanced</code>，也会记住本地上次选择。三个预设在当前脚本中有这样的限制：</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>预设</th>
+          <th>目标帧率</th>
+          <th>分辨率倍率上限</th>
+          <th>总像素预算</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>Low</td>
+          <td>20</td>
+          <td>0.85</td>
+          <td>1280 × 720</td>
+      </tr>
+      <tr>
+          <td>Balanced</td>
+          <td>30</td>
+          <td>1.25</td>
+          <td>1600 × 900</td>
+      </tr>
+      <tr>
+          <td>High</td>
+          <td>60</td>
+          <td>2.0</td>
+          <td>不设该项上限</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>倍率还会受到设备像素比、窗口面积和实际尺寸计算的约束。不能把 High 理解成所有设备都固定以两倍尺寸运行，也不能把这个选项当成“重新下载更高清的贴图”。</p>
+<p>这组实测使用相同的 1440 × 1000 CSS 视口、DPR 2，固定角色姿态、相机和灯光。Balanced 时内部颜色目标是 1440 × 1000，High 时是 2880 × 2000。下面放大相同区域，比较的是内部渲染精度。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/compare-quality-ec03b8f8.png"
+	width="1680"
+	height="713"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/compare-quality-ec03b8f8_hu_a27ed9a3bb7923ae.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/compare-quality-ec03b8f8_hu_340d7c17e6523efe.png 1024w"
+	loading="lazy"
+	
+		alt="相同视口下的预览画质对照"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="235"
+		data-flex-basis="565px"
+	
+></p>
+<p>画质不足时，眼线和描边会更容易出现台阶，窄高光会丢失细节，精细印花也会显得发糊。这几项刚好又很影响二次元角色的精致感，所以我会先确认内部渲染尺寸，再判断材质是否做错。</p>
+<p>高画质也没有改变资源本身的分辨率。例如这件服装的身体底图是 2048 × 2048，而共享 ORM 是 512 × 512。屏幕变清晰之后，贴图原本的细节上限仍然存在。预设定义和尺寸计算都能在<a class="link" href="https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572"  target="_blank" rel="noopener"
+    >查看器脚本</a>中对应到。</p>
+<h2 id="二-资源里除了贴图-还有材质的语义">二 资源里除了贴图 还有材质的语义
+</h2><p>当前角色使用的<a class="link" href="https://elmolibrary.com/theater/3d/ClukaySSR0101.glb"  target="_blank" rel="noopener"
+    >公开 GLB</a>约 6.94 MB，包含 14 个材质和 21 张内嵌图像。先把图像全部摊开，比只盯着最终画面更容易理解它的组织方式。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/texture-overview-c04f0f7d.png"
+	width="1680"
+	height="1920"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/texture-overview-c04f0f7d_hu_4812106fb9ba32b.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/texture-overview-c04f0f7d_hu_14a1ed8d663dd740.png 1024w"
+	loading="lazy"
+	
+		alt="角色 GLB 内全部图像及其尺寸"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="87"
+		data-flex-basis="210px"
+	
+></p>
+<p>图像数量不等于着色效果的数量。多个材质会共享一张图像；一张图像也可以把多个标量输入装进不同通道。身体的普通衣料、透明衣料、皮肤和 <code>stocking</code> 分区，就存在复用身体贴图的情况。</p>
+<p>GLB 的材质 <code>extras.elmoNpr</code> 还保留了额外信息。网页读取这些信息，再把 glTF 材质补成适合角色的版本：</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>资源中的分类或字段</th>
+          <th>网页使用方式</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td><code>face</code></td>
+          <td>脸部 SDF、肤色色阶、专用亮度与粗糙度处理</td>
+      </tr>
+      <tr>
+          <td><code>skin</code></td>
+          <td>柔和的皮肤明暗过渡，覆盖部分 PBR 参数</td>
+      </tr>
+      <tr>
+          <td><code>hair</code>、<code>fringe</code></td>
+          <td>头发高光、头发色阶；刘海还参与条件性的投影绘制</td>
+      </tr>
+      <tr>
+          <td><code>cloth</code>、<code>cloth_alpha</code></td>
+          <td>衣料和配件着色；透明属性另行处理</td>
+      </tr>
+      <tr>
+          <td><code>stocking</code></td>
+          <td>视角相关的中心与边缘着色，以及额外轮廓柔光</td>
+      </tr>
+      <tr>
+          <td><code>eye</code>、<code>eye_add</code>、<code>eye_mul</code></td>
+          <td>眼睛底层、加法亮部和乘法压暗层</td>
+      </tr>
+      <tr>
+          <td><code>rampTex</code>、<code>sdfTex</code>、<code>hairSpcTex</code></td>
+          <td>引用额外的数据贴图</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>主体以 Three.js 的标准 PBR 材质为基础，通过 <code>onBeforeCompile</code> 扩展着色器。它保留金属度、粗糙度、法线、AO 等输入，又按分类改变直接光、色阶、高光和轮廓。</p>
+<p>这也是为什么只把模型加载出来，换成一个普通卡通材质，经常会“像这个角色，但味道不对”。原先分散在材质分类、附加参数、UV 和绘制顺序里的信息，还没有被使用起来。</p>
+<h2 id="三-身体贴图-必须按实际绑定解释通道">三 身体贴图 必须按实际绑定解释通道
+</h2><h3 id="底图的-rgb-和-a">底图的 RGB 和 A
+</h3><p><img src="/p/girls-frontline-2-elmo-character-rendering/img/body-albedo-a9835428.png"
+	width="1360"
+	height="862"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/body-albedo-a9835428_hu_abbbd51810962d3a.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/body-albedo-a9835428_hu_a16c4bcff863f175.png 1024w"
+	loading="lazy"
+	
+		alt="身体底图 RGB 与 A 通道"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="157"
+		data-flex-basis="378px"
+	
+></p>
+<p>RGB 提供身体服装的颜色、印花和部分已经画进图里的细节。A 提供透明度输入，但最终是否透明，还要看材质的 <code>alphaMode</code>。共享一张带 A 的图，不代表每个使用它的材质都会按这个 A 混合。</p>
+<p>这个区别在分析半透明衣料和贴身服装时很重要：网格分区、UV 落点、材质分类和透明模式共同决定呈现。看到底图带透明通道，不能直接推断它是皮肤透色或某种布料散射算法。</p>
+<h3 id="当前导出文件是-orm">当前导出文件是 ORM
+</h3><p><img src="/p/girls-frontline-2-elmo-character-rendering/img/body-orm-67db1428.png"
+	width="1660"
+	height="602"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/body-orm-67db1428_hu_6195262f6ea9f01.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/body-orm-67db1428_hu_2f320c8e3ad8638a.png 1024w"
+	loading="lazy"
+	
+		alt="身体 ORM 的 RGB 与独立通道"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="275"
+		data-flex-basis="661px"
+	
+></p>
+<p>这组资源最容易让人看错的是名称。图像名字里保留了原来的 <code>_rmo</code>，但当前 GLB 又把它标为 <code>g2_orm</code>，实际还绑定到了 glTF 的金属粗糙度和遮蔽输入。按浏览器当前读取方式，应这样理解：</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>通道</th>
+          <th>当前导出文件的含义</th>
+          <th>影响</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>R</td>
+          <td>AO，环境遮蔽</td>
+          <td>对遮蔽区域进行压暗；网页 NPR 明暗中还做了额外混合</td>
+      </tr>
+      <tr>
+          <td>G</td>
+          <td>Roughness，粗糙度</td>
+          <td>控制高光的分布与锐利程度，之后仍可能被分类覆盖</td>
+      </tr>
+      <tr>
+          <td>B</td>
+          <td>Metallic，金属度</td>
+          <td>影响金属反射与漫反射的组织，之后仍可能被分类覆盖</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>glTF 中，金属粗糙度纹理读取 G 和 B，遮蔽纹理读取 R；这几个输入在这里复用了同一张图。这个解释依据的是<strong>当前导出文件的绑定</strong>。<a class="link" href="https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials"  target="_blank" rel="noopener"
+    >glTF 材质约定</a>也规定了对应通道。</p>
+<p>因此，这张图可以用来讲艾莫网页怎样读取 ORM；至于游戏原始 RMO 的打包顺序、导出时是否做过反转或重排，需要继续查原始资源与转换器，不能靠遗留文件名补结论。</p>
+<h3 id="法线贴图已经是浏览器使用的版本">法线贴图已经是浏览器使用的版本
+</h3><p><img src="/p/girls-frontline-2-elmo-character-rendering/img/body-normal-c3ee485a.png"
+	width="1660"
+	height="602"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/body-normal-c3ee485a_hu_a727ed4f864337fa.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/body-normal-c3ee485a_hu_cd1b419cbc9009c7.png 1024w"
+	loading="lazy"
+	
+		alt="身体法线及 RGB 分量"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="275"
+		data-flex-basis="661px"
+	
+></p>
+<p>这里的 N 是当前 glTF 使用的切线空间法线图。RGB 表达法线方向的编码，着色时再解码并转换到计算光照的空间。R、G、B 不是三张独立的明暗遮罩。</p>
+<p>同样，这也不直接证明游戏原包使用了相同的法线压缩格式。Unity 里常见的法线打包方式和浏览器导出的 RGB 法线，是两个需要分别核对的环节。</p>
+<p>颜色空间也要一起记录。底色与当前头发高光的 RGB 按 sRGB 解释；ORM、法线和 SDF 属于数据输入，不能随手加一次颜色校正。把 G 通道读到了，和把它读成正确数值，仍然是两件事。</p>
+<h2 id="四-衣料与金属-pbr-输入经过了美术化重塑">四 衣料与金属 PBR 输入经过了美术化重塑
+</h2><p>查看器不是给所有表面统一套两段明暗。它先保留标准物理材质的计算基础，再建立角色用的直接光分支。</p>
+<p>漫反射这一侧，先由法线和光线计算半兰伯特值，再经过阈值与平滑处理，得到用于查色阶的明暗位置。脸、皮肤、头发和普通衣料使用不同的响应；AO 还会参与调制。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/ramp-map-ee7c26d5.png"
+	width="1360"
+	height="862"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/ramp-map-ee7c26d5_hu_b5de8c1025fcee33.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/ramp-map-ee7c26d5_hu_d206c56c6c812e8c.png 1024w"
+	loading="lazy"
+	
+		alt="角色 Ramp 与默认 Ramp"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="157"
+		data-flex-basis="378px"
+	
+></p>
+<p>这里的 Ramp 也不是一张图从头包办。代码中先定义了按部位区分的五段色阶，再混合资源里的 Ramp。当前采样行，脸和皮肤使用 V = 0.52，头发使用 0.28，普通衣料等使用 0.08；纹理结果还受到保底值和混合权重限制。</p>
+<p>于是，同一盏灯下，皮肤可以偏暖，头发有自己的暗部颜色，衣料则保留偏冷的灰色层次。想迁移这个效果，除了 Ramp 图片，还需要记录代码中的色阶和混合方式。</p>
+<p>高光这一侧仍能看到 GGX 分布、几何遮蔽和 Schlick Fresnel 的计算，但结果又经过专门的高光色阶重塑。普通衣料和金属配件还会依据金属度、粗糙度补充受阈值控制的亮点。它保留了材质差异，同时让高光更服从角色的画面设计。</p>
+<p>主方向光承担完整的角色色阶，其他灯光采用较克制的附加贡献。这样能避免每加一盏灯，就在脸和头发上重复出现一套抢眼的分界。这些都属于<a class="link" href="https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572"  target="_blank" rel="noopener"
+    >网页材质扩展</a>的一部分。</p>
+<h2 id="五-脸部-sdf-让阴影沿着设计好的形状变化">五 脸部 SDF 让阴影沿着设计好的形状变化
+</h2><p>脸部如果完全跟随几何法线计算明暗，鼻梁、脸颊和嘴周围很容易出现不符合原画习惯的阴影。这个实现为脸单独使用了一张 SDF 数据图。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/face-sdf-48f831eb.png"
+	width="1660"
+	height="602"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/face-sdf-48f831eb_hu_aed14265b05b7ede.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/face-sdf-48f831eb_hu_4aeeaf537d10140d.png 1024w"
+	loading="lazy"
+	
+		alt="脸部 SDF 四通道及当前读取范围"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="275"
+		data-flex-basis="661px"
+	
+></p>
+<p>这张资源有多个通道，但<strong>当前网页的脸部阴影判定读取 R</strong>。不能把其他游戏的 G、B 通道用途直接搬过来，也不能因为贴图里有数据，就认定当前分支全部使用了它。</p>
+<p>它的处理顺序可以整理成：</p>
+<ol>
+<li>从头骨骼的变换和绑定姿态得到头部前、右、上方向。</li>
+<li>将头部前、右方向与主光方向投影到世界 XZ 平面。</li>
+<li>用左右关系决定是否镜像 UV1 的横坐标。</li>
+<li>读取 SDF.R，经过反正弦归一化与平方根重映射。</li>
+<li>用头部与主光的前后关系生成阈值，再平滑比较，并加入主光相对头部上下方向的影响。</li>
+</ol>
+<p>这里至少有三层需要一起保留：贴图中的阴影形状、头部坐标系，以及阈值和曲线。如果只有图片，没有正确的头部方向，转头时阴影就会跑偏；坐标系正确而曲线不同，阴影推进的速度和范围也会改变。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/compare-sdf-a8519f5f.png"
+	width="1680"
+	height="848"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/compare-sdf-a8519f5f_hu_ce3ecb06c94f55.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/compare-sdf-a8519f5f_hu_5ee7f0acc25df4e9.png 1024w"
+	loading="lazy"
+	
+		alt="当前正面机位的 SDF 与法线回退对照"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="198"
+		data-flex-basis="475px"
+	
+></p>
+<p>这组正面光照下的差异比较轻，适合观察脸颊与下颌的局部变化。左图关闭 SDF 后走的是脸部法线回退路径，仍然有明暗；它不是一张“关闭所有脸部阴影”的图。SDF 的完整行为更适合在固定姿态下连续旋转主光查看。</p>
+<p>帽檐和刘海造成的遮挡还需要另一套输入。网页为满足条件的不透明刘海准备了 512 × 512 深度目标，再由脸部投影采样；接收端使用四个邻近深度比较，混合偏暖的遮挡色。常规几何投影也会影响画面，所以最终脸上可见的阴影，不能全归给 SDF。</p>
+<p>另外，脚本有皮肤明暗交界处的暖色补偿分支，但这套角色的 face、skin 参数把对应开关关闭了。解释本次效果时，就不应该把它当成已经生效的贡献。</p>
+<h2 id="六-头发高光-rgb-与-a-甚至没有读同一套-uv">六 头发高光 RGB 与 A 甚至没有读同一套 UV
+</h2><p>当前角色的头发和刘海带有明确的高光参数：强度约 3.0，视角位移约 0.05，RGB 选择 UV1。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/hair-mask-235f0061.png"
+	width="1660"
+	height="1074"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/hair-mask-235f0061_hu_ade13e52e008797d.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/hair-mask-235f0061_hu_db595935da0b5e2f.png 1024w"
+	loading="lazy"
+	
+		alt="头发高光贴图的颜色与透明通道"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="154"
+		data-flex-basis="370px"
+	
+></p>
+<p>这张图的 RGB 提供高光颜色与形状。网页沿 UV1 采样，并根据世界空间观察方向的 Y 分量，给 V 加一个偏移。这样高光的位置能够对观察方向作出响应。</p>
+<p>随后它又用 <strong>UV0</strong> 读取同一张图的 A，把 A 与正向受光程度相乘，再与 RGB、强度、视角项和灯光颜色共同组合。当前这份高光图的 A 看起来接近整片白色，实际空间变化主要集中在 RGB；算法仍保留了 A 参与调制的路径。</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>输入</th>
+          <th>当前角色的读取方式</th>
+          <th>作用</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>RGB</td>
+          <td>UV1，加视角相关 V 偏移</td>
+          <td>组织高光颜色与形状</td>
+      </tr>
+      <tr>
+          <td>A</td>
+          <td>UV0，不共用上面的偏移采样</td>
+          <td>调制受光权重</td>
+      </tr>
+      <tr>
+          <td>强度</td>
+          <td>约 3.0</td>
+          <td>控制额外高光的量级</td>
+      </tr>
+      <tr>
+          <td>视角项、主光项</td>
+          <td>当前法线、观察方向和光照</td>
+          <td>进一步限制可见贡献</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>这类数据很容易在迁移时漏掉。贴图、参数都相同，如果把 RGB 和 A 统一改成 UV0，或者把第二套 UV 丢了，结果也可能完全不同。</p>
+<p>正面帽檐下的机位，高光开关在本次截图中几乎没有可见差异。底图本来画进去的亮部也会保留，所以我不会拿头发上“还有白色”来证明动态高光在生效。判断它要结合 UV 覆盖、遮罩位置、观察角度和受光条件。<a class="link" href="https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572"  target="_blank" rel="noopener"
+    >当前实现的高光分支</a>比单张效果图更能说明这张贴图究竟怎样被使用。</p>
+<h2 id="七-stocking-分类-重点是视角相关的中心与轮廓">七 stocking 分类 重点是视角相关的中心与轮廓
+</h2><p>GLB 中保留了 <code>stocking</code> 分类。这里沿用的是资源语义，不能仅凭名称就把当前白色服装的外观统一称为黑丝袜，也不能把整条裤装都当成这个分区。</p>
+<p>这个分支与普通衣料复用了身体底图、法线和 ORM，但网页又覆盖了金属度与粗糙度：金属度设为 0，粗糙度设为 0.78。它还利用观察方向构造 Fresnel 权重，在中心色和边缘色之间过渡。</p>
+<p>当前保存的参数为：</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>参数</th>
+          <th>当前值，保留三位小数</th>
+          <th>作用</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>Center</td>
+          <td>(1.000, 0.872, 0.886)</td>
+          <td>偏正视区域的颜色输入</td>
+      </tr>
+      <tr>
+          <td>Falloff</td>
+          <td>(0.979, 0.979, 0.979)</td>
+          <td>掠射区域的颜色输入</td>
+      </tr>
+      <tr>
+          <td>Power</td>
+          <td>1.930</td>
+          <td>控制从中心向边缘过渡的形状</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>计算时这些颜色还会被缩放、限制范围。中心与边缘混色使用未经过细节法线扰动的视空间顶点法线，以得到比较稳定的大形体过渡；输出端又补了一层随 Fresnel 增强的柔光。</p>
+<p>所以这部分的观感，不能只靠调 ORM 的 G 通道来概括。网页额外加入的视角染色、参数覆盖与轮廓柔光，都参与了它的材质设计。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/compare-stocking-e06e8386.png"
+	width="1680"
+	height="1196"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/compare-stocking-e06e8386_hu_175ab3de31962700.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/compare-stocking-e06e8386_hu_5ec692e56d3374cc.png 1024w"
+	loading="lazy"
+	
+		alt="上身实际 stocking 分区的分类切换对照"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="140"
+		data-flex-basis="337px"
+	
+></p>
+<p>最初对着腿部切换这个分类时，本次截图没有出现可见差异。补拍上身后，变化集中到了身体的其他分区。这提醒我：材质名里的 stocking 是分类线索，实际覆盖范围还要回到网格、UV 和可见像素上确认。上图固定了同一组相机、姿态和光照，只把该分区改走普通衣料分支；粗糙度等运行时覆盖仍然保留，因此也不是把所有丝袜处理逐项全部关闭。</p>
+<h2 id="八-眼睛分层合成-加法和乘法各有任务">八 眼睛分层合成 加法和乘法各有任务
+</h2><p>眼睛这边，当前资源分成了底层 <code>eye</code>、亮部 <code>eye_add</code> 和压暗层 <code>eye_mul</code>。其中加法层和乘法层复用 Eye Blend 图像，配合各自的网格、UV 和参数。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/eye-layers-1767f7b8.png"
+	width="1250"
+	height="602"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/eye-layers-1767f7b8_hu_eb0205087a04957d.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/eye-layers-1767f7b8_hu_b0cf64d0a57ff4ba.png 1024w"
+	loading="lazy"
+	
+		alt="眼睛底图与混合层的贴图"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="207"
+		data-flex-basis="498px"
+	
+></p>
+<p>底层负责主要眼部颜色和虹膜。额外亮部采用自定义加法混合，当前强度约 1.42，还受主光朝向调制；压暗层采用自定义乘法混合，当前强度约 0.264。</p>
+<p>这两层的 RGB 混合分别接近“向已有颜色增加亮部”和“用可控乘数压暗已有颜色”。透明度通道则通过单独的混合因子保留目标值。因而不能把它们统一理解成普通的 SrcAlpha 透明贴片，也不能只看 Eye Blend 的 A 来判断最终强度。</p>
+<p>绘制状态同样是效果的一部分：覆盖层关闭深度写入，使用明确的绘制顺序，并在最终调色前参与颜色合成。只抄亮度公式而遗漏深度与排序，叠加关系仍可能出错。</p>
+<p>这一套解释的是眼部自身的分层高光与阴影。它和某些实现里“隔着刘海保留眼睛可读性”的眼透合成，需要分别追踪输入和合成位置，不能因为最终都让眼睛更清晰，就当作同一种技术。</p>
+<h2 id="九-暗描边和亮轮廓来自不同路径">九 暗描边和亮轮廓来自不同路径
+</h2><h3 id="背面扩张描边">背面扩张描边
+</h3><p><img src="/p/girls-frontline-2-elmo-character-rendering/img/compare-outline-afb72471.png"
+	width="1680"
+	height="1115"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/compare-outline-afb72471_hu_174d4c2a880f570e.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/compare-outline-afb72471_hu_4efdeb3a13635fb3.png 1024w"
+	loading="lazy"
+	
+		alt="描边副本开启与关闭"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="150"
+		data-flex-basis="361px"
+	
+></p>
+<p>网页创建共享骨骼与形变的网格副本，绘制背面，并沿变换到视空间的法线扩张。它还按量化后的顶点位置平均法线，生成平滑描边法线，以减轻分裂法线造成的轮廓裂缝。</p>
+<p>宽度受到部位系数、材质参数、全局缩放、相机距离和顶点色 A 的共同影响。顶点色在这里属于辅助数据，网页还特意避免让它直接乘进底色，防止编码数据把角色染暗。</p>
+<p>眼睛、睫毛和部分透明或特殊部位有排除规则；刘海是否描边也看材质宽度条件。这个做法适合让不同部位分别控制轮廓，但当前距离补偿和宽度限制并不是严格的恒定像素宽度。</p>
+<h3 id="材质边缘光与深度边缘光">材质边缘光与深度边缘光
+</h3><p><img src="/p/girls-frontline-2-elmo-character-rendering/img/compare-rim-fb9a3711.png"
+	width="1680"
+	height="992"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/compare-rim-fb9a3711_hu_6ef3eb1de5111cfa.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/compare-rim-fb9a3711_hu_cb097947dacb91aa.png 1024w"
+	loading="lazy"
+	
+		alt="共享边缘光强度关闭与开启的对照"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="169"
+		data-flex-basis="406px"
+	
+></p>
+<p>亮轮廓有两条来源。材质内部根据法线和观察方向的 Fresnel，再结合主光朝向限制边缘；屏幕合成阶段还读取角色深度，沿主光相关方向偏移采样，通过线性深度差生成边缘权重。</p>
+<p>后者需要一个与当前相机对应的独立深度目标，并依赖采样偏移、近远裁剪面和深度差阈值。只保留 Fresnel 公式，无法代替这张深度图。</p>
+<p>这组实验将共享的 <code>uRimStrength</code> 设为 0，因此同时压掉了两条路径的贡献。图中显示的是它们的合计变化，不能单独拿来量化屏幕深度边缘光。</p>
+<p>暗描边和亮边缘可以出现在相近位置，但调节任务不同。轮廓过粗时查描边扩张与顶点权重，轮廓发白或亮边断裂时，再查材质光照和屏幕深度输入，会更容易定位问题。</p>
+<h2 id="十-最后的画面还依赖渲染目标与颜色输出">十 最后的画面还依赖渲染目标与颜色输出
+</h2><p><img src="/p/girls-frontline-2-elmo-character-rendering/img/render-pipeline-8405a1a3.png"
+	width="1680"
+	height="860"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/render-pipeline-8405a1a3_hu_b380e8f9b1a237d0.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/render-pipeline-8405a1a3_hu_7ce2149372c9327a.png 1024w"
+	loading="lazy"
+	
+		alt="网页 NPR 渲染流程示意"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="195"
+		data-flex-basis="468px"
+	
+></p>
+<p>主颜色首先绘制到半浮点 HDR 目标，WebGL2 条件下使用四重 MSAA；随后准备独立的角色深度。房间模式还有额外的探针、深度、AO 和调色路径，按场景与配置启用。</p>
+<p>屏幕后处理把几个贡献合在一起：有界的五点锐化、深度边缘光、小范围 Glare、条件性的房间 AO，再到色调映射、对比度与 sRGB 输出。</p>
+<p>这里的 Glare 采用邻近采样与亮度阈值，不应直接称为某个现成 Bloom Pass；锐化也属于脚本自己的近似处理。名字相似的后处理，只要输入、核大小、阈值或工作色彩空间不同，就可能产生不同结果。</p>
+<p>房间模式还支持九项球谐系数描述的间接光，以及带权重的 LUT 调色。探针用来改变间接照明，LUT 在颜色输出端改变色调，两者解决的问题不同。本次对照选择 dark 舞台，没有加载房间，因此房间探针、房间 AO 和房间 LUT 不应被算进这些截图的贡献。</p>
+<p>这也解释了为什么有时材质和参数都搬过去了，整体看着却灰、脏或过曝：HDR 颜色进入怎样的色调映射、曝光和显示变换，会改变高光是否保留、暗部是否堵塞，以及肤色最后落在哪里。</p>
+<p><img src="/p/girls-frontline-2-elmo-character-rendering/img/compare-preset-41213069.png"
+	width="1680"
+	height="1171"
+	srcset="/p/girls-frontline-2-elmo-character-rendering/img/compare-preset-41213069_hu_853ca4adf953e650.png 480w, /p/girls-frontline-2-elmo-character-rendering/img/compare-preset-41213069_hu_29fc45632e789367.png 1024w"
+	loading="lazy"
+	
+		alt="网页 PBR 与 NPR 整套预设的比较"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="143"
+		data-flex-basis="344px"
+	
+></p>
+<p>最后补一张网页 PBR 与 NPR 预设对比。这个按钮同时改变着色混合、描边、灯光、环境与输出配置，所以这里比较的是整套预设。它能帮助观察成片差异，却不能用来宣称“某一个 NPR 函数单独产生了全部变化”。</p>
+<h2 id="十一-把这套方法用到其他游戏">十一 把这套方法用到其他游戏
+</h2><p>这个案例和前面接触到的其他角色展示放在一起，能看出一些常见组织方式。真正共通的地方，往往比某条 Shader 公式更上层。</p>
+<p><strong>第一层是材质语义。</strong> 脸、皮肤、头发、眼睛、衣料和金属通常需要不同约束。语义可能存在材质名、子网格、ID 图、顶点色或附加参数里。研究一个新游戏时，应先找出它把分类存在哪里，再决定分支怎样迁移。</p>
+<p><strong>第二层是 PBR 与美术控制并存。</strong> 粗糙度、金属度、法线和环境照明继续提供材质差异；Ramp、阈值、特殊高光和脸部阴影则约束画面风格。最终效果常常来自两者共同作用，单纯在“全 PBR”和“两段卡通”之间选择，很难覆盖这些角色的需要。</p>
+<p><strong>第三层是形状被提前设计。</strong> 脸部 SDF、高光遮罩、描边顶点权重，都把一部分视觉决定写进资源。Shader 负责根据光照和视角读取这些决定。迁移时既要保留数据，也要保留它原来的 UV、坐标系和数值解释。</p>
+<p><strong>第四层是轮廓与可读性独立处理。</strong> 背面扩张、屏幕深度边缘光、眼部叠加、刘海投影，都在主光照之外补充角色表达。它们往往依赖额外绘制、排序和中间纹理，因此效果还原也需要还原绘制依赖。</p>
+<p><strong>第五层是输出参与风格。</strong> 分辨率、抗锯齿、曝光、Glare、色调映射和 LUT，都会影响读到的颜色与细节。比较两个实现之前，应尽量统一相机、姿态、主光和输出条件，再逐项观察。</p>
+<p>这些共性可以作为查新项目的顺序，但不能用来替代具体游戏的证据。例如两边都叫 SDF，读取的通道和阈值曲线仍可能不同；两边都有眼睛覆盖层，合成的对象与目的也可能不同。把这种差异保留下来，才是特定游戏还原案例比通用材质演示更值得研究的地方。</p>
+<h2 id="十二-下次继续验证时-要留下哪些记录">十二 下次继续验证时 要留下哪些记录
+</h2><p>以后继续扩展到 Unity 或 UE，我会先保存一组能复查的基准，再逐项迁移：</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>记录</th>
+          <th>为什么要留</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>原始导出文件与校验值</td>
+          <td>避免网页更新后，资源已变而笔记仍沿用旧结论</td>
+      </tr>
+      <tr>
+          <td>贴图绑定、通道、颜色空间、UV 集</td>
+          <td>保证读取到的是相同语义与数值</td>
+      </tr>
+      <tr>
+          <td>每个材质的分类与实际参数</td>
+          <td>识别导出参数和运行时覆盖的差别</td>
+      </tr>
+      <tr>
+          <td>相机、姿态、主光与舞台</td>
+          <td>建立可以比较的画面条件</td>
+      </tr>
+      <tr>
+          <td>颜色、深度与辅助目标的尺寸</td>
+          <td>排查边缘光、锐化和清晰度差异</td>
+      </tr>
+      <tr>
+          <td>曝光、色调映射与调色配置</td>
+          <td>保留最终输出关系</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>这次整理已经把 GLB、内嵌贴图、网页脚本快照、实际绑定参数和实验截图放进随附学习资料。文章里的通道图由这份导出数据拆分，开关截图使用独立的后台浏览器生成，没有改动网页服务端资源。</p>
+<h2 id="来源与实验范围">来源与实验范围
+</h2><p>主体依据为 2026 年 12 月 10 日读取的<a class="link" href="https://elmolibrary.com/theater/turnaround?d=ClukaySSR0101&amp;stage=dark&amp;cam=upper&amp;lang=en"  target="_blank" rel="noopener"
+    >艾莫图书馆角色查看器</a>、<a class="link" href="https://elmolibrary.com/theater/turnaround.js?v=df3c9977e572"  target="_blank" rel="noopener"
+    >查看器脚本快照对应地址</a>及<a class="link" href="https://elmolibrary.com/theater/3d/ClukaySSR0101.glb"  target="_blank" rel="noopener"
+    >可露凯速度之星 GLB</a>。标准通道说明参考 <a class="link" href="https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials"  target="_blank" rel="noopener"
+    >glTF 2.0 材质规范</a>。网页和资源后续可能更新，随附资料的清单记录了本次文件校验值。</p>
+<p>固定机位实验采用 1440 × 1000 CSS 视口、DPR 2、dark 舞台与 NPR 模式；高画质内部尺寸为 2880 × 2000。主光强度为 1.28，共享边缘光强度为 0.65。相机和主光的完整位置、每个材质的运行时输入保存在 <code>runtime-state.json</code> 与 <code>capture-states.json</code>，无需从截图反推。</p>
+<p>文中图像为角色资源的通道可视化和网页效果截图，角色及相关美术资源权利归原权利人，查看器实现归其作者。本文用于渲染学习与实现分析。</p>
+
+</section>
+
+        <footer class="article-footer">
+    
+    <section class="article-tags">
+        
+            <a href="/tags/rendering/">Rendering</a>
+        
+            <a href="/tags/shader/">Shader</a>
+        
+            <a href="/tags/three.js/">Three.js</a>
+        
+            <a href="/tags/npr/">NPR</a>
+        
+            <a href="/tags/%E5%B0%91%E5%A5%B3%E5%89%8D%E7%BA%BF2/">少女前线2</a>
+        
+    </section>
+
+
+    
+    <section class="article-copyright">
+        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-copyright" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="12" r="9" />
+  <path d="M14.5 9a3.5 4 0 1 0 0 6" />
+</svg>
+
+
+
+        <span>Made with ❤️ by KKPT</span>
+    </section>
+    </footer>
+
+        
+    </article>
+
+    
+    
+
+<aside class="related-content--wrapper">
+    <h2 class="section-title">相关文章</h2>
+    <div class="related-content">
+        <div class="flex article-list--tile">
+            
+                
+<article class="has-image">
+    <a href="/p/zenless-zone-zero-character-rendering/">
+        
+        
+            <div class="article-image">
+                <img src="/p/zenless-zone-zero-character-rendering/img/render-full-c1d37f21.af37d508b2d7e9d8043009a1c0240225_hu_ed973701050ecc32.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post 绝区零角色渲染拆解：星见雅的贴图通道、材质分区与轮廓处理"
+                        data-key="zenless-zone-zero-character-rendering" 
+                        data-hash="md5-rzfVCLLX6dgEMAmhwCQCJQ==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">绝区零角色渲染拆解：星见雅的贴图通道、材质分区与轮廓处理</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/endfield-threejs-character-rendering/">
+        
+        
+            <div class="article-image">
+                <img src="/p/endfield-threejs-character-rendering/img/render-full.c3c744e60e049be0c9efed519ac30bcb_hu_4c9c932d85e4a927.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post Three.js 也能还原终末地的角色效果？从小刻的贴图通道拆起"
+                        data-key="endfield-threejs-character-rendering" 
+                        data-hash="md5-w8dE5g4Em&#43;DJ7&#43;1RmsMLyw==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">Three.js 也能还原终末地的角色效果？从小刻的贴图通道拆起</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/%E6%B8%B8%E6%88%8F%E6%B8%B2%E6%9F%93%E4%B8%AD%E7%9A%84%E5%85%89%E7%85%A7%E6%A8%A1%E5%9E%8B%E5%8F%91%E5%B1%95/">
+        
+        
+            <div class="article-image">
+                <img src="/p/%E6%B8%B8%E6%88%8F%E6%B8%B2%E6%9F%93%E4%B8%AD%E7%9A%84%E5%85%89%E7%85%A7%E6%A8%A1%E5%9E%8B%E5%8F%91%E5%B1%95/img/screenshot_20261126-181904-b1659494.3352d0e33bbcb852cceb88be1c5645c9_hu_2b4d3185ce88d66a.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post 游戏渲染中的光照模型发展"
+                        data-key="游戏渲染中的光照模型发展" 
+                        data-hash="md5-M1LQ4zu8uFLM64i&#43;HFZFyQ==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">游戏渲染中的光照模型发展</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/npr%E6%B8%B2%E6%9F%93%E5%B0%9D%E8%AF%95/">
+        
+        
+            <div class="article-image">
+                <img src="/p/npr%E6%B8%B2%E6%9F%93%E5%B0%9D%E8%AF%95/img/1-b99514c3.3ad44539634cfefd92764d9a1a4d1af8_hu_272f1b5654b93886.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post NPR渲染尝试"
+                        
+                        data-hash="md5-OtRFOWNM/v2Sdk2aGk0a&#43;A==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">NPR渲染尝试</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/%E6%B8%B8%E6%88%8F%E6%B8%B2%E6%9F%93%E4%B8%AD%E7%9A%84%E7%81%AF%E5%85%89%E6%8A%80%E6%9C%AF%E5%8F%91%E5%B1%95/">
+        
+        
+            <div class="article-image">
+                <img src="/p/%E6%B8%B8%E6%88%8F%E6%B8%B2%E6%9F%93%E4%B8%AD%E7%9A%84%E7%81%AF%E5%85%89%E6%8A%80%E6%9C%AF%E5%8F%91%E5%B1%95/img/353-b9ccfba7.f86ab91a3565964a5bc2a4426233e5a9_hu_11f76780f9909e61.jpg" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post 游戏渲染中的灯光技术发展"
+                        data-key="游戏渲染中的灯光技术发展" 
+                        data-hash="md5-&#43;Gq5GjVllkpbwqRCYjPlqQ==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">游戏渲染中的灯光技术发展</h2>
+        </div>
+    </a>
+</article>
+
+            
+        </div>
+    </div>
+</aside>
+
+    
+    <div data-kkpt-theme-light="light" data-kkpt-theme-dark="dark_dimmed">
+<script data-kkpt-instance
+    src="https://giscus.app/client.js"
+        data-repo="axppk/axppk.github.io"
+        data-repo-id="R_kgDOPFCzDg"
+        data-category="Announcements"
+        data-category-id="DIC_kwDOPFCzDs4CtZcr"
+        data-mapping="title"
+        data-strict="0"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-input-position="top"
+        data-theme="preferred_color_scheme"
+        data-lang="zh-CN"
+        data-loading="lazy"
+        crossorigin="anonymous"
+        async
+></script>
+</div>
+
+    <footer class="site-footer">
+    <div class="blog-footer-content">
+        <div>
+            
+
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+<div class="blog-stats">
+    
+        
+        <p>博客已运行 <strong data-blog-since="2025-07-02" title="起算于 2025-07-02">526 天</strong></p>
+    
+    <p>共收录 <strong>26</strong> 篇文章 · 累计 <strong>84,735</strong> 字</p>
+</div>
+
+            <section class="copyright">
+                &copy;
+                
+                    2020 -
+                
+                2026 KKPT
+            </section>
+        </div>
+        <section class="powerby">
+            使用 <a href="https://gohugo.io/" target="_blank" rel="noopener">Hugo</a> 构建 <br>
+            主题 <b><a href="https://github.com/CaiJimmy/hugo-theme-stack" target="_blank" rel="noopener" data-version="3.30.0">Stack</a></b> 由 <a href="https://jimmycai.com" target="_blank" rel="noopener">Jimmy</a> 设计
+        </section>
+    </div>
+</footer>
+
+    
+<div class="pswp" tabindex="-1" role="dialog" aria-hidden="true">
+
+    
+    <div class="pswp__bg"></div>
+
+    
+    <div class="pswp__scroll-wrap">
+
+        
+        <div class="pswp__container">
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+        </div>
+
+        
+        <div class="pswp__ui pswp__ui--hidden">
+
+            <div class="pswp__top-bar">
+
+                
+
+                <div class="pswp__counter"></div>
+
+                <button class="pswp__button pswp__button--close" title="Close (Esc)"></button>
+
+                <button class="pswp__button pswp__button--share" title="Share"></button>
+
+                <button class="pswp__button pswp__button--fs" title="Toggle fullscreen"></button>
+
+                <button class="pswp__button pswp__button--zoom" title="Zoom in/out"></button>
+
+                
+                
+                <div class="pswp__preloader">
+                    <div class="pswp__preloader__icn">
+                        <div class="pswp__preloader__cut">
+                            <div class="pswp__preloader__donut"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pswp__share-modal pswp__share-modal--hidden pswp__single-tap">
+                <div class="pswp__share-tooltip"></div>
+            </div>
+
+            <button class="pswp__button pswp__button--arrow--left" title="Previous (arrow left)">
+            </button>
+
+            <button class="pswp__button pswp__button--arrow--right" title="Next (arrow right)">
+            </button>
+
+            <div class="pswp__caption">
+                <div class="pswp__caption__center"></div>
+            </div>
+
+        </div>
+
+    </div>
+
+</div><script 
+                src="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/photoswipe.min.js"integrity="sha256-ePwmChbbvXbsO02lbM3HoHbSHTHFAeChekF1xKJdleo="data-kkpt-dependency
+                crossorigin="anonymous"
+                defer
+                >
+            </script><script 
+                src="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/photoswipe-ui-default.min.js"integrity="sha256-UKkzOn/w1mBxRmLLGrSeyB4e1xbrp4xylgAWb3M42pU="data-kkpt-dependency
+                crossorigin="anonymous"
+                defer
+                >
+            </script><link 
+                rel="stylesheet" 
+                href="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/default-skin/default-skin.min.css"data-kkpt-dependency
+                crossorigin="anonymous"
+            ><link 
+                rel="stylesheet" 
+                href="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/photoswipe.min.css"data-kkpt-dependency
+                crossorigin="anonymous"
+            >
+
+            </main>
+        </div>
+        <script src="/js/vendor/vibrant.min.6b0711da39e8e242395f4ccbf1ec74be2db3f8a324176e21516f1678f480f473.js" defer></script><script type="text/javascript" src="/ts/main.557db6b044751934025d3de9eea59ec89bf50afa83e62078ad6b9f84818542f3.js" defer></script>
+
+
+<style>
+
+
+   
+  body:not(.template-reading) #TableOfContents > :is(ul, ol) {
+
+    ul,
+    ol {
+      display: none;
+    }
+
+    .open {
+      display: block;
+    }
+  }
+   
+
+   
+  .highlight {
+         
+        max-height: 400px;
+        overflow: hidden;
+    }
+
+    .code-show {
+        max-height: none !important;
+    }
+
+    .code-more-box {
+        width: 100%;
+        padding-top: 78px;
+        background-image: -webkit-gradient(linear, left top, left bottom, from(rgba(255, 255, 255, 0)), to(#fff));
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1;
+    }
+
+    .code-more-btn {
+        display: block;
+        margin: auto;
+        width: 44px;
+        height: 22px;
+        background: #f0f0f5;
+        border-top-left-radius: 8px;
+        border-top-right-radius: 8px;
+        padding-top: 6px;
+        cursor: pointer;
+    }
+
+    .code-more-img {
+        cursor: pointer !important;
+        display: block;
+        margin: auto;
+        width: 22px;
+        height: 16px;
+    }
+     
+
+     
+    #backTopBtn {
+        display: none;
+        position: fixed;
+        bottom: 30px;
+        z-index: 99;
+        cursor: pointer;
+        width: 30px;
+        height: 30px;
+        background-image: url(https://axppk.github.io/icons/backTop.svg);
+    }
+     
+</style>
+
+<script>
+  
+  function initTocHide(signal) {
+    
+    let toc = document.querySelector("body:not(.template-reading) .widget--toc");
+    if (!toc) {
+      return;
+    }
+    
+    window.addEventListener('scroll', function () {
+      
+      let openUl = document.querySelectorAll(".open");
+      if (openUl.length > 0) {
+        openUl.forEach((ul) => {
+          ul.classList.remove("open")
+        })
+      }
+      
+      let currentLi = document.querySelector(".active-class");
+      if (!currentLi) {
+        return
+      }
+      
+      if (currentLi.children.length > 1) {
+        currentLi.children[1].classList.add("open")
+      }
+      
+      let ul = currentLi.parentElement;
+      do {
+        ul.classList.add("open");
+        ul = ul.parentElement.parentElement
+      } while (ul !== undefined && (ul.localName === 'ul' || ul.localName === 'ol'))
+    }, { signal, passive: true });
+  }
+  
+
+  
+  function initCodeMoreBox() {
+      let codeBlocks = document.querySelectorAll(".highlight");
+      if (!codeBlocks) {
+        return;
+      }
+      codeBlocks.forEach(codeBlock => {
+        
+        if (codeBlock.scrollHeight <= codeBlock.clientHeight) {
+          return;
+        }
+        
+        
+        let codeMoreBox = document.createElement('div');
+        codeMoreBox.classList.add('code-more-box');
+        
+        let codeMoreBtn = document.createElement('span');
+        codeMoreBtn.classList.add('code-more-btn');
+        codeMoreBtn.addEventListener('click', () => {
+          codeBlock.classList.add('code-show');
+          codeMoreBox.style.display = 'none';
+          
+          window.dispatchEvent(new Event('resize'))
+        });
+        
+        let img = document.createElement('img');
+        img.classList.add('code-more-img');
+        
+        img.src = 'https:\/\/axppk.github.io\/icons\/codeMore.png';
+        
+        
+        codeMoreBtn.appendChild(img);
+        codeMoreBox.appendChild(codeMoreBtn);
+        codeBlock.appendChild(codeMoreBox);
+      });
+  }
+  
+
+  
+  function initScrollTop(signal) {
+    let rightSideBar = document.querySelector(".right-sidebar");
+    if (!rightSideBar) {
+      return;
+    }
+    
+    let btn = document.createElement("div");
+    btn.id = "backTopBtn";
+    btn.onclick = backToTop
+    rightSideBar.appendChild(btn)
+    
+    window.addEventListener('scroll', function () {
+      
+      if (document.body.scrollTop > 20 || document.documentElement.scrollTop > 20) {
+        btn.style.display = "block";
+      } else {
+        btn.style.display = "none";
+      }
+    }, { signal, passive: true });
+  }
+  
+  function backToTop() {
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+
+
+  let pageControls;
+  function mountPageControls() {
+    pageControls?.abort();
+    pageControls = new AbortController();
+    initScrollTop(pageControls.signal);
+    initCodeMoreBox();
+    initTocHide(pageControls.signal);
+  }
+  mountPageControls();
+  document.addEventListener('kkpt:page', mountPageControls);
+
+  function renderArticleMath() {
+    const article = document.querySelector('.main-article:has([data-kkpt-math])');
+    if (!article || !window.renderMathInElement) return;
+    window.renderMathInElement(article, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "$", right: "$", display: false },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "\\[", right: "\\]", display: true }
+      ],
+      ignoredClasses: ["gist"]
+    });
+  }
+  document.addEventListener('DOMContentLoaded', renderArticleMath, { once: true });
+  document.addEventListener('kkpt:page-ready', renderArticleMath);
+
+  function syncCommentTheme(event) {
+    const comments = document.querySelector('[data-kkpt-theme-light]');
+    const frame = comments?.querySelector('iframe.giscus-frame')?.contentWindow;
+    if (!frame || (event.type === 'message' && (event.origin !== 'https://giscus.app' || event.source !== frame))) return;
+    const theme = document.documentElement.dataset.scheme === 'dark' ? comments.dataset.kkptThemeDark : comments.dataset.kkptThemeLight;
+    frame.postMessage({ giscus: { setConfig: { theme } } }, 'https://giscus.app');
+  }
+  window.addEventListener('message', syncCommentTheme);
+  window.addEventListener('onColorSchemeChange', syncCommentTheme);
+</script>
+
+
+
+<div hidden data-blog-effects data-sakura="/background/sakura.min.e327b62f543e10a47d9bd7ac5277eef497f1a5d60f0e5cded9f4f37c00150595.js" data-click="/click-effect/click.min.2b7fecd58b7888210bd2bbbab7a7a25af0f4717ffd558b247144833e75f31d09.js"></div>
+
+    <button class="blog-chat-launcher" type="button" data-blog-chat="X5h3L-_D2Lr-E1Xjxu8cd" aria-label="打开博客助手" title="打开博客助手">💬</button>
+
+<script src="/js/site-extras.min.f43e32440b65d4dbff9a1628efe0e7fb65e272cc113cafef5ba5a7eac5c5a09c.js" defer></script>
+<script src="/js/site-music.min.aed9e6d07fee1c72e8c7c33722e2d6eea0eb1478401ddd4e896997205e759f73.js" defer></script>
+<script src="/js/blog-uptime.min.a8c9f9e98d7a48094cfa57696f7cf48fa09f1195f2a8a3020451d6765b50d8e6.js" defer></script>
+<script src="/js/site-navigation.min.f2e00147a42e175ced75e8b88dbdea0f565ac9649a5b4149049a0a49c45920f6.js" defer></script>
+
+
+
+    </body>
+</html>
