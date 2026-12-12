@@ -7,7 +7,434 @@
         <generator>Hugo -- gohugo.io</generator>
         <language>zh-cn</language>
         <copyright>KKPT</copyright>
-        <lastBuildDate>Thu, 10 Dec 2026 13:51:41 +0800</lastBuildDate><atom:link href="https://axppk.github.io/tags/shader/index.xml" rel="self" type="application/rss+xml" /><item>
+        <lastBuildDate>Sun, 13 Dec 2026 00:00:00 +0800</lastBuildDate><atom:link href="https://axppk.github.io/tags/shader/index.xml" rel="self" type="application/rss+xml" /><item>
+        <title>从卡芙卡的一张 LightMap 看崩铁的角色渲染</title>
+        <link>https://axppk.github.io/p/hsr-ghost-kafka-rendering/</link>
+        <pubDate>Sun, 13 Dec 2026 00:00:00 +0800</pubDate>
+        
+        <guid>https://axppk.github.io/p/hsr-ghost-kafka-rendering/</guid>
+        <description>&lt;img src="https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/cover.webp" alt="Featured image of post 从卡芙卡的一张 LightMap 看崩铁的角色渲染" /&gt;&lt;h2 id=&#34;前言&#34;&gt;前言
+&lt;/h2&gt;&lt;p&gt;前面看少前 2 的时候，我还在纠结一件事。同样是在线预览，有的角色加载四五十兆，有的才六兆多，差的那些东西到底去哪里了？&lt;/p&gt;
+&lt;p&gt;这次打开 &lt;a class=&#34;link&#34; href=&#34;https://ghost.mwb.moe/zh-CN/starrail/avatar/1005&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;Ghost 的卡芙卡&lt;/a&gt;，按钮上写着 51 MB。等模型出来，下面还在加载动作和特效。把默认外观单独拿出来看，角色的 GLB 只有 3,018,856 字节，另外挂了 23 张 PNG。这里面还有好几张只有 8 × 8。&lt;/p&gt;
+&lt;p&gt;有意思的恰好就是这些小图。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/cover.webp&#34;
+	width=&#34;1800&#34;
+	height=&#34;680&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/cover_hu_b19badbb9d6ed25a.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/cover_hu_540c775e8db5d246.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;同一机位下的卡芙卡，依次为完整着色、网格材质分区和 LightMap 的 A 通道&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;264&#34;
+		data-flex-basis=&#34;635px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;看中间那张，左肩、外套和手臂上有一大片颜色是连起来的。再看右边，肩膀上的花纹、袖口和扣带又被拆开了。&lt;strong&gt;选中了同一个材质球，落到像素上，还能再选一次参数。&lt;/strong&gt;&lt;/p&gt;
+&lt;p&gt;这篇我想顺着这两次选择，看看一小块衣料最后是怎么被画出来的。&lt;/p&gt;
+&lt;p&gt;可以打开&lt;a class=&#34;link&#34; href=&#34;https://123.60.208.91/lab/?case=kafka&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;角色渲染实验室 · 卡芙卡&lt;/a&gt;边看边试。需要支持 WebGPU 的浏览器。点左边的问题进入对比，再点一次恢复自由查看。想看技能和镜头可以去上面的 Ghost 原页。&lt;/p&gt;
+&lt;h2 id=&#34;一-从网页里的一次绘制开始&#34;&gt;一 从网页里的一次绘制开始
+&lt;/h2&gt;&lt;p&gt;Ghost 有一个「游戏着色」开关。站方在预览说明里写了角色本体使用游戏着色器字节码转译的 WGSL。我翻了一下这份数据，确实能在程序里找到 DXBC 的生成说明、转译器 hgd-shader、原始寄存器和资源绑定表。&lt;/p&gt;
+&lt;p&gt;拿衣料来说，程序里能看到这样一条很短的采样。为了好读，下面把寄存器和位转换换成了变量名，省略了后续计算。&lt;/p&gt;
+&lt;div class=&#34;highlight&#34;&gt;&lt;div class=&#34;chroma&#34;&gt;
+&lt;table class=&#34;lntable&#34;&gt;&lt;tr&gt;&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code&gt;&lt;span class=&#34;lnt&#34;&gt;1
+&lt;/span&gt;&lt;span class=&#34;lnt&#34;&gt;2
+&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;
+&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code class=&#34;language-hlsl&#34; data-lang=&#34;hlsl&#34;&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;&lt;span class=&#34;kt&#34;&gt;float4&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;packed&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;=&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;LightMap&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;.&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;Sample&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;(&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;samplerLightMap&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;,&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;uv&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;);&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;&lt;span class=&#34;kt&#34;&gt;float2&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;control&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;=&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;packed&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;.&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;yw&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;;&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+&lt;/div&gt;
+&lt;/div&gt;&lt;p&gt;如果我只把这张图拖进引擎看 RGB，刚好就漏掉了后面要用到的一个量。&lt;/p&gt;
+&lt;p&gt;这次采用默认外观，固定待机的 0.5 秒处，在同一机位改一个输入，再跑一遍渲染。配图里有标题栏的对照都是这套实验的输出。下文说的寄存器编号、贴图尺寸和参数值，都只对应这份卡芙卡数据。环境文件标记的客户端是 &lt;code&gt;starrail-4.6.0-global&lt;/code&gt;。&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;从哪里看&lt;/th&gt;
+          &lt;th&gt;这份数据里能看到什么&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;网格&lt;/td&gt;
+          &lt;td&gt;5 个 Mesh，26,783 个三角形。Body 一个网格就分了 5 个绘制部分&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;材质&lt;/td&gt;
+          &lt;td&gt;10 个槽，脸、眼部阴影、脸部模板和头发分别有自己的程序&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;绘制&lt;/td&gt;
+          &lt;td&gt;这次固定姿态记录到 19 项角色绘制，包含 10 项主绘制、7 项描边和 2 项额外眼发绘制&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;输出&lt;/td&gt;
+          &lt;td&gt;颜色目标为 RGBA16Float，深度与模板共用 Depth24Plus-Stencil8，之后还有舞台后处理&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;这里的 19 没有把蒙皮计算、阴影图和全屏处理也算进去。还有一点要留意，材质表里能找到脸的描边配置，这一帧的绘制列表里却没出现单独的 Face outline。要是按配置表数一遍，很容易多算一笔。&lt;/p&gt;
+&lt;h2 id=&#34;二-衣服上的蜘蛛网从哪里来&#34;&gt;二 衣服上的蜘蛛网从哪里来
+&lt;/h2&gt;&lt;h3 id=&#34;21-先把四个通道拆开&#34;&gt;2.1 先把四个通道拆开
+&lt;/h3&gt;&lt;p&gt;这是 &lt;code&gt;Avatar_Kafka_00_Body2_LightMap&lt;/code&gt;，原图 2048 × 2048。从左往右是 R、G、B、A。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/lightmap.webp&#34;
+	width=&#34;1784&#34;
+	height=&#34;514&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/lightmap_hu_a854414d219ea535.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/lightmap_hu_96ed7cb2fca01926.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;Body2 的 LightMap，四个通道分别以灰度显示&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;347&#34;
+		data-flex-basis=&#34;832px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;我第一眼看的是 B。黑底上亮着几条很规整的花纹，怎么看都很像某种高光遮罩。但回到 Body2_S 的主片元程序，t3 采样后做了 &lt;code&gt;.ywxz&lt;/code&gt; 重排，接下来只取前两个值，实际进计算的是 &lt;strong&gt;G 和 A&lt;/strong&gt;。&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;通道&lt;/th&gt;
+          &lt;th&gt;在这次实验里怎么理解&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;R&lt;/td&gt;
+          &lt;td&gt;能看到比较硬的黑白分界。这次身体主程序的上述读取没有用它&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;G&lt;/td&gt;
+          &lt;td&gt;连续变化的明暗控制，和插值过来的顶点色分量相乘，后面才进入明暗计算&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;B&lt;/td&gt;
+          &lt;td&gt;花纹很清楚。仅凭它亮在哪里，无法认定当前高光由它驱动&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;A&lt;/td&gt;
+          &lt;td&gt;材质分组的输入，肩部花纹与旁边的衣料可以落到不同组&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;把身体和眼镜主程序采到的 G 固定为 1，保留 A、底色和光照。看肩膀下方、领口和白袖子的折线，有些暗部明显退掉了，另一些仍然存在。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/weight.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/weight_hu_b0c8053ebc8bc777.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/weight_hu_917174ddd1ea44bf.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;左为原始输入，右为衣料主程序的 LightMap.G 固定为 1&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这样一来，我就不太愿意把 G 简写成一张 AO 了。这里有一个顺序问题，先改变参与明暗判断的量，后面查到的颜色也会变。直接在最终颜色上乘一遍灰度，调起来是两件事。&lt;/p&gt;
+&lt;h3 id=&#34;22-一个容易写错的边界值&#34;&gt;2.2 一个容易写错的边界值
+&lt;/h3&gt;&lt;p&gt;再看 A。Body2_S 主程序先乘 8、向下取整，后面还有一段取小数再乘回 8 的操作。把输入限制在贴图能给出的 0 到 1 之间，可以这样写。&lt;/p&gt;
+&lt;div class=&#34;highlight&#34;&gt;&lt;div class=&#34;chroma&#34;&gt;
+&lt;table class=&#34;lntable&#34;&gt;&lt;tr&gt;&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code&gt;&lt;span class=&#34;lnt&#34;&gt;1
+&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;
+&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code class=&#34;language-hlsl&#34; data-lang=&#34;hlsl&#34;&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;&lt;span class=&#34;kt&#34;&gt;uint&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;group&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;=&lt;/span&gt; &lt;span class=&#34;kt&#34;&gt;uint&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;(&lt;/span&gt;&lt;span class=&#34;nb&#34;&gt;floor&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;(&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;packed&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;.&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;a&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;*&lt;/span&gt; &lt;span class=&#34;mf&#34;&gt;8.0&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;))&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;%&lt;/span&gt; &lt;span class=&#34;mi&#34;&gt;8&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;u&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;;&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+&lt;/div&gt;
+&lt;/div&gt;&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;A 的采样值&lt;/th&gt;
+          &lt;th&gt;乘 8 后向下取整&lt;/th&gt;
+          &lt;th&gt;这段主程序得到的组&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;0.0625&lt;/td&gt;
+          &lt;td&gt;0&lt;/td&gt;
+          &lt;td&gt;0&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;0.375&lt;/td&gt;
+          &lt;td&gt;3&lt;/td&gt;
+          &lt;td&gt;3&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;0.9375&lt;/td&gt;
+          &lt;td&gt;7&lt;/td&gt;
+          &lt;td&gt;7&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;1.0&lt;/td&gt;
+          &lt;td&gt;8&lt;/td&gt;
+          &lt;td&gt;0&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;最后一行特别容易忽略。如果照着常用写法做一次 min，把最大值压在 7，纯白区域就被分到另一组了。这张图的 A 确实有 255。实际采样还会经过过滤，所以表里的值指采样结果。&lt;/p&gt;
+&lt;p&gt;我把衣料主程序拿到的 A 都改成 0.0625，让它们落到第 0 组。看袖扣和肩部原来偏亮的细线，底图没有动，材质之间的差别已经弱了不少。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/id.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/id_hu_b2a0598822177874.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/id_hu_c1a6e1fee878c336.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;仅将身体和眼镜的主着色分组输入固定到第 0 组，独立描边保持原样&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;还记得开头的 8 × 8 小图吗？Body2_S 和 Body2_D 共用同一张底色、LightMap 和冷暖 Ramp，各自却有一张 &lt;code&gt;MaterialIDValuesLUT&lt;/code&gt;。在这两个程序里能找到按整数坐标读取的 &lt;code&gt;textureLoad&lt;/code&gt;。它和按 UV 铺到衣服上的花纹图用法完全不同。&lt;strong&gt;先确定是哪块网格、哪个材质实例，再看这个像素落在哪一组。&lt;/strong&gt; 只把所有同名贴图合并起来，很可能就在这一步丢掉差别。&lt;/p&gt;
+&lt;h3 id=&#34;23-冷暖-ramp-和参数表分开看&#34;&gt;2.3 冷暖 Ramp 和参数表分开看
+&lt;/h3&gt;&lt;p&gt;身体用的两张 Ramp 都是 256 × 16，头发对应的两张只有 256 × 2。Body2_S 在同一组坐标上分别采了暖色和冷色两张表。换成下面这个实验，保留查表之前的计算，只把取回来的 RGB 置白。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/ramp.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/ramp_hu_6e117c315ab7b2ef.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/ramp_hu_4bf3cf3b3c902d0d.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;左为原始查表结果，右为主着色中的冷暖 Ramp 采样置白&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;注意白衬衫的暗面和头顶两侧。颜色和过渡变了，形体和不少阴影还在。上面的实验只回答查表给画面贡献了什么。至于 16 行里每一行怎么命名，单靠尺寸也推不出一张可靠的对应表。&lt;/p&gt;
+&lt;h2 id=&#34;三-同一张丝袜图采了两次&#34;&gt;三 同一张丝袜图，采了两次
+&lt;/h2&gt;&lt;p&gt;翻材质表的时候我有个疑问。Body2_S 和 Body2_D 都有 &lt;code&gt;_StockRangeTex&lt;/code&gt;，难道两边都在算丝袜？&lt;/p&gt;
+&lt;table&gt;
+  &lt;thead&gt;
+      &lt;tr&gt;
+          &lt;th&gt;项目&lt;/th&gt;
+          &lt;th&gt;Body2_S&lt;/th&gt;
+          &lt;th&gt;Body2_D&lt;/th&gt;
+      &lt;/tr&gt;
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+      &lt;tr&gt;
+          &lt;td&gt;底色、LightMap&lt;/td&gt;
+          &lt;td&gt;共用&lt;/td&gt;
+          &lt;td&gt;共用&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;材质里的丝袜贴图&lt;/td&gt;
+          &lt;td&gt;有&lt;/td&gt;
+          &lt;td&gt;有&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;片元变体&lt;/td&gt;
+          &lt;td&gt;CharacterBase #18&lt;/td&gt;
+          &lt;td&gt;CharacterBase #12&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;t6 实际绑定&lt;/td&gt;
+          &lt;td&gt;StockRangeTex&lt;/td&gt;
+          &lt;td&gt;MaterialValuesPackLUT&lt;/td&gt;
+      &lt;/tr&gt;
+      &lt;tr&gt;
+          &lt;td&gt;丝袜采样&lt;/td&gt;
+          &lt;td&gt;有&lt;/td&gt;
+          &lt;td&gt;这份主程序里没有&lt;/td&gt;
+      &lt;/tr&gt;
+  &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;同样是 t6，换一个变体，连资源都换掉了。Body2_S 这里有 &lt;code&gt;_WITHSTOCKINGS&lt;/code&gt;，Body2_D 则带着 &lt;code&gt;_IS_DUALFACE&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/stockmap.webp&#34;
+	width=&#34;1784&#34;
+	height=&#34;514&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/stockmap_hu_1e39906d3571cc7f.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/stockmap_hu_bfac77a3f0a3d162.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;StockRangeTex 的 R、G、B、A，留意 B 中连续重复的细网格&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;347&#34;
+		data-flex-basis=&#34;832px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这张图最有意思的地方在 B。把两次读取简化一下。&lt;/p&gt;
+&lt;div class=&#34;highlight&#34;&gt;&lt;div class=&#34;chroma&#34;&gt;
+&lt;table class=&#34;lntable&#34;&gt;&lt;tr&gt;&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code&gt;&lt;span class=&#34;lnt&#34;&gt;1
+&lt;/span&gt;&lt;span class=&#34;lnt&#34;&gt;2
+&lt;/span&gt;&lt;span class=&#34;lnt&#34;&gt;3
+&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;
+&lt;td class=&#34;lntd&#34;&gt;
+&lt;pre tabindex=&#34;0&#34; class=&#34;chroma&#34;&gt;&lt;code class=&#34;language-hlsl&#34; data-lang=&#34;hlsl&#34;&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;&lt;span class=&#34;kt&#34;&gt;float2&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;detailUV&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;=&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;uv&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;*&lt;/span&gt; &lt;span class=&#34;kt&#34;&gt;float2&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;(&lt;/span&gt;&lt;span class=&#34;mi&#34;&gt;30&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;,&lt;/span&gt; &lt;span class=&#34;mi&#34;&gt;30&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;)&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;+&lt;/span&gt; &lt;span class=&#34;kt&#34;&gt;float2&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;(&lt;/span&gt;&lt;span class=&#34;mo&#34;&gt;0&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;,&lt;/span&gt; &lt;span class=&#34;mo&#34;&gt;0&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;);&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;&lt;span class=&#34;kt&#34;&gt;float&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;weave&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;=&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;StockRangeTex&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;.&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;Sample&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;(&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;samp&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;,&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;detailUV&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;).&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;b&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;;&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span class=&#34;line&#34;&gt;&lt;span class=&#34;cl&#34;&gt;&lt;span class=&#34;kt&#34;&gt;float2&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;region&lt;/span&gt; &lt;span class=&#34;o&#34;&gt;=&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;StockRangeTex&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;.&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;Sample&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;(&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;samp&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;,&lt;/span&gt; &lt;span class=&#34;n&#34;&gt;uv&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;).&lt;/span&gt;&lt;span class=&#34;n&#34;&gt;rg&lt;/span&gt;&lt;span class=&#34;p&#34;&gt;;&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+&lt;/div&gt;
+&lt;/div&gt;&lt;p&gt;第一次采样之后还有个 &lt;code&gt;.xywz&lt;/code&gt;，取重排后的第四项，也就是原来的 B。第二次直接用原始 UV 取 RG。一个负责铺得很密的细节，一个保留整条腿的空间分布。A 的原始值几乎全在 254 和 255，这两次读取都没拿它做透明度。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/stock.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/stock_hu_60b3ca9bd57cfb89.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/stock_hu_557d269ce91b63b6.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;保持同一姿态和灯光，右侧把两次丝袜贴图的采样结果归零&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;右边腿上原来从中间向两侧过渡的亮带变平了。这里同时改了两处采样，所以不能把整条亮带都归给 B。材质里还保留着 &lt;code&gt;_StockRoughness = 0.74&lt;/code&gt;、&lt;code&gt;_Stockthickness = 0.5&lt;/code&gt; 和 &lt;code&gt;_Stockpower1 = 6&lt;/code&gt; 等值。自己复现时我会先把大范围的变化调好，再贴近看织纹。否则，远处看不到织纹的时候，很难判断究竟是哪一层出了问题。&lt;/p&gt;
+&lt;h2 id=&#34;四-把光转到脸的另一边&#34;&gt;四 把光转到脸的另一边
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/light.webp&#34;
+	width=&#34;1800&#34;
+	height=&#34;680&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/light_hu_2b88d031005e5f0d.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/light_hu_a892e31df6215834.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;俯仰角固定在 12 度，依次改变主光方位角&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;264&#34;
+		data-flex-basis=&#34;635px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;先看鼻子附近那一小块形状。光从另一边打过来，阴影的位置会跟着换。再看刘海和眼睛，那里还有一层独立的处理。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/facemap.webp&#34;
+	width=&#34;1784&#34;
+	height=&#34;514&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/facemap_hu_e7cdf18cd2e580bd.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/facemap_hu_945b6ae310d4e966.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;脸部 FaceMap 的四个通道，最右侧是 A&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;347&#34;
+		data-flex-basis=&#34;832px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;脸图是 1024 × 1024。右侧的 A 有连续的灰度变化，鼻子附近又有一块很特别的形状。Face 主程序用几组不同坐标读取它，能看到和 &lt;code&gt;_BackShadowRange&lt;/code&gt; 的比较，以及在 a 和 1−a 之间选择的过程。R 还有一次单独读取，B 也和 A 一起被取出。这里我先只改 A。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/face.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/face_hu_2776328adf8ee2c9.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/face_hu_4334737c85c2d7e9.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;左为原始脸图，右为脸部主程序内所有 FaceMap.A 采样固定为 0.5&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;鼻侧原来那小块有棱角的阴影淡了，眼周却没有跟着一起消失。继续看实际绘制列表，会看到 Face 和 Hair 各有一次 eyeHair 绘制，此外还有 EyeShadow 和 FaceMask 两个独立材质。脸部 eyeHair 这一路采了 FaceMap 的 G，并和 &lt;code&gt;_HairBlendSilhouette&lt;/code&gt; 一起参与计算。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/eye.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/eye_hu_e2f398077a390b13.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/eye_hu_8ae69cb09de1c44f.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;右侧跳过眼发相关绘制，留意刘海下眼睑和眼睛边界&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这次一起跳过了眼发相关的绘制，能定位到这组处理的影响范围，没法仅凭这张图再把每一笔贡献分给具体某一层。自己做的时候，如果鼻子的形状已经对了，眼睛还是被刘海压得太暗，我会把注意力移到模板、深度和眼发的绘制顺序上。&lt;/p&gt;
+&lt;h2 id=&#34;五-头发也有-lightmap&#34;&gt;五 头发也有 LightMap
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/hairmap.webp&#34;
+	width=&#34;1784&#34;
+	height=&#34;514&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/hairmap_hu_80a966173e7a7227.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/hairmap_hu_733a4e9e92e93ffd.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;头发 LightMap 的四个通道，A 几乎是黑的&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;347&#34;
+		data-flex-basis=&#34;832px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;同样叫 LightMap，头发这张图的 A 最大只有 4/255。要是继续套身体那套八组分类，整张图只能进第 0 组。实际 Hair 主片元程序从 t2 读取的是 G。把 G 固定为 1，观察头顶的发束和刘海的交界。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/hair.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/hair_hu_3cc9037149567ae0.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/hair_hu_3590acecc1250ebd.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;右侧只改头发主程序的 LightMap.G&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;这里还踩到一个网页看贴图的小问题。把透明图片先画到普通的二维画布，再去读 RGB，Alpha 为零的位置可能已经丢了颜色。像这张头发图，预览看着黑，实际采样的 G 却有很完整的发束分布。实验室的通道预览把选中的分量直接写成不透明灰度，Alpha 单独查看。&lt;/p&gt;
+&lt;h2 id=&#34;六-最后才看描边和后处理&#34;&gt;六 最后才看描边和后处理
+&lt;/h2&gt;&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/outline.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/outline_hu_48032fcf8d14abc7.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/outline_hu_9ab5a5a2ffb6fd5a.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;跳过 RPGOutline 后的轮廓变化&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;关掉 RPGOutline，最容易看清的是头顶、发梢和外套边缘。眼线、衣服内部画出来的线还留着。我以前调描边经常只盯着线宽，这里反而是先确定哪几根线归它管更省事。&lt;/p&gt;
+&lt;p&gt;&lt;img src=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/post.webp&#34;
+	width=&#34;1600&#34;
+	height=&#34;885&#34;
+	srcset=&#34;https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/post_hu_2a09af3846250347.webp 480w, https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/post_hu_c01eb9313f75c75a.webp 1024w&#34;
+	loading=&#34;lazy&#34;
+	
+		alt=&#34;相同灯光下，右侧绕过舞台后处理&#34;
+	
+	
+		class=&#34;gallery-image&#34; 
+		data-flex-grow=&#34;180&#34;
+		data-flex-basis=&#34;433px&#34;
+	
+&gt;&lt;/p&gt;
+&lt;p&gt;最后一组，模型、贴图和着色程序都没换，只绕过舞台的后处理。看深色外套和头发的对比度，差别已经很直观了。这份舞台数据里有 LUT 烘焙、Uber 合成和 Bloom 配置，Bloom 阈值是 0.7。这里说的调色 LUT 和前面给衣服选参数的 8 × 8 LUT 是两件事。&lt;/p&gt;
+&lt;p&gt;还有一个边界得记下来。Ghost 的环境记录把 Manikin V2 配置的选用标为推断，多体积混合、曝光、TAA、景深和运动模糊也没有完整接上。转译程序给我们保留了很多像素计算的细节，最终观感还要经过灯光输入、缓冲区、后处理和显示设备这几关。&lt;/p&gt;
+&lt;h2 id=&#34;七-写在最后&#34;&gt;七 写在最后
+&lt;/h2&gt;&lt;p&gt;这次最想记下来的其实是那张丝袜贴图。材质里看到了它，往下查，只有一个变体在采它。再往下查，一张图还用了两套不同大小的 UV。&lt;/p&gt;
+&lt;p&gt;以后拿到一张看不懂的打包图，我会先选中模型上的一个具体位置，确认这一笔用的材质和变体。然后从采样坐标、通道重排一路跟到真正用掉它的地方。最后在原机位把其中一个值固定住，再看看画面究竟变在哪里。&lt;/p&gt;
+&lt;p&gt;比起记住某个后缀的标准答案，我觉得这套办法在换游戏的时候更有用。&lt;/p&gt;
+&lt;h3 id=&#34;参考与实验&#34;&gt;参考与实验
+&lt;/h3&gt;&lt;ul&gt;
+&lt;li&gt;&lt;a class=&#34;link&#34; href=&#34;https://ghost.mwb.moe/zh-CN/starrail/avatar/1005#section-model&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;Ghost · 卡芙卡角色页&lt;/a&gt;提供本次预览、资源绑定、转译程序及舞台配置。角色及相关游戏素材归原权利人所有。&lt;/li&gt;
+&lt;li&gt;&lt;a class=&#34;link&#34; href=&#34;https://123.60.208.91/lab/?case=kafka&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;角色渲染实验室 · 卡芙卡&lt;/a&gt;保留同一待机姿态，便于旋转相机、切换输入和查看通道。贴图预览显示原图分量，模型通道模式按表面 UV 展示分布，不等同于最终光照值。&lt;/li&gt;
+&lt;li&gt;&lt;a class=&#34;link&#34; href=&#34;https://srshader.stalomeow.com/v2.10/character/material/&#34;  target=&#34;_blank&#34; rel=&#34;noopener&#34;
+    &gt;StarRail NPR Shader 材质文档&lt;/a&gt;可以对照 Unity 中的材质组织方式。上面的程序编号和参数均来自本次网页样本。&lt;/li&gt;
+&lt;/ul&gt;
+</description>
+        </item>
+        <item>
         <title>绝区零角色渲染拆解：星见雅的贴图通道、材质分区与轮廓处理</title>
         <link>https://axppk.github.io/p/zenless-zone-zero-character-rendering/</link>
         <pubDate>Thu, 10 Dec 2026 00:00:00 +0800</pubDate>

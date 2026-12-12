@@ -1,0 +1,1506 @@
+<!DOCTYPE html>
+<html lang="zh-cn" dir="ltr">
+    <head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'><meta name='description' content="从 Ghost 的 WebGPU 预览出发，沿着卡芙卡的材质、采样和绘制顺序，拆解身体分区、冷暖 Ramp、丝袜织纹、脸部明暗与眼发叠层。">
+<title>从卡芙卡的一张 LightMap 看崩铁的角色渲染</title>
+
+<link rel='canonical' href='https://axppk.github.io/p/hsr-ghost-kafka-rendering/'>
+
+<link rel="stylesheet" href="/scss/style.min.066abf251d99dd35534f343c65cd021f8b6d6ca4c16055e1a0e297fdc30637df.css"><meta property='og:title' content="从卡芙卡的一张 LightMap 看崩铁的角色渲染">
+<meta property='og:description' content="从 Ghost 的 WebGPU 预览出发，沿着卡芙卡的材质、采样和绘制顺序，拆解身体分区、冷暖 Ramp、丝袜织纹、脸部明暗与眼发叠层。">
+<meta property='og:url' content='https://axppk.github.io/p/hsr-ghost-kafka-rendering/'>
+<meta property='og:site_name' content='KKPT的个人博客'>
+<meta property='og:type' content='article'><meta property='article:section' content='Post' /><meta property='article:tag' content='Rendering' /><meta property='article:tag' content='Shader' /><meta property='article:tag' content='WebGPU' /><meta property='article:tag' content='NPR' /><meta property='article:tag' content='崩坏：星穹铁道' /><meta property='article:published_time' content='2026-12-13T00:00:00&#43;08:00'/><meta property='article:modified_time' content='2026-12-13T00:00:00&#43;08:00'/><meta property='og:image' content='https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/cover.webp' />
+<meta name="twitter:title" content="从卡芙卡的一张 LightMap 看崩铁的角色渲染">
+<meta name="twitter:description" content="从 Ghost 的 WebGPU 预览出发，沿着卡芙卡的材质、采样和绘制顺序，拆解身体分区、冷暖 Ramp、丝袜织纹、脸部明暗与眼发叠层。"><meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content='https://axppk.github.io/p/hsr-ghost-kafka-rendering/img/cover.webp' />
+    <link rel="shortcut icon" href="/favicon.ico" />
+
+<style>
+    @font-face {
+        font-family: "KKPT Rounded";
+        src: url(/font/KKPTRounded.6e1e615348b0f33fc00bb91e89d7a4904f12ee7c145b133641ca0113942e4a6a.woff2) format("woff2");
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+    }
+    :root {
+        --base-font-family: "KKPT Rounded", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+        --code-font-family: "Cascadia Mono", Consolas, "SFMono-Regular", "PingFang SC", "Microsoft YaHei", monospace;
+    }
+</style>
+
+    </head>
+    <body class="article-page template-reading toc-unnumbered">
+    <script>
+        (function() {
+            const colorSchemeKey = 'StackColorScheme';
+            if(!localStorage.getItem(colorSchemeKey)){
+                localStorage.setItem(colorSchemeKey, "auto");
+            }
+        })();
+    </script><script>
+    (function() {
+        const colorSchemeKey = 'StackColorScheme';
+        const colorSchemeItem = localStorage.getItem(colorSchemeKey);
+        const supportDarkMode = window.matchMedia('(prefers-color-scheme: dark)').matches === true;
+
+        if (colorSchemeItem == 'dark' || colorSchemeItem === 'auto' && supportDarkMode) {
+            
+
+            document.documentElement.dataset.scheme = 'dark';
+        } else {
+            document.documentElement.dataset.scheme = 'light';
+        }
+    })();
+</script>
+<div class="container main-container flex on-phone--column extended"><aside class="sidebar left-sidebar sticky ">
+    <button class="hamburger hamburger--spin" type="button" id="toggle-menu" aria-label="切换菜单">
+        <span class="hamburger-box">
+            <span class="hamburger-inner"></span>
+        </span>
+    </button>
+
+    <header>
+        
+            
+            <figure class="site-avatar">
+                <a href="/">
+                
+                    <picture>
+                        <source media="(prefers-reduced-motion: reduce)" srcset="/img/muzimi-still.webp">
+                        <img src="/img/muzimi.webp" width="152" height="152" class="site-logo" decoding="async" alt="Avatar">
+                    </picture>
+                
+                </a>
+                
+                    <span class="emoji">🍥</span>
+                
+            </figure>
+            
+        
+        
+        <div class="site-meta">
+            <h1 class="site-name"><a href="/">KKPT的个人博客</a></h1>
+            <h2 class="site-description">KKPT个人博客</h2>
+        </div>
+    </header><ol class="menu-social">
+            
+                <li>
+                    <a 
+                        href='https://github.com/axppk'
+                        target="_blank"
+                        title="GitHub"
+                        rel="me"
+                    >
+                        
+                        
+                            <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-brand-github" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+  <path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5" />
+</svg>
+
+
+
+                        
+                    </a>
+                </li>
+            
+                <li>
+                    <a 
+                        href='https://www.aplaybox.com/u/342878629'
+                        target="_blank"
+                        title="模之屋"
+                        rel="me"
+                    >
+                        
+                        
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M7 7 4.5 3.5A1 1 0 0 0 3 4.3V11m14-4 2.5-3.5a1 1 0 0 1 1.5.8V11"/>
+  <rect x="3" y="7" width="18" height="13" rx="4"/>
+  <path d="M7.5 13h.01m9 0h.01M10.5 15.5l1.5 1 1.5-1"/>
+</svg>
+
+                        
+                    </a>
+                </li>
+            
+                <li>
+                    <a 
+                        href='https://www.zhihu.com/people/bilan-40-49'
+                        target="_blank"
+                        title="知乎"
+                        rel="me"
+                    >
+                        
+                        
+                            <!-- Tabler Icons · https://tabler.io/icons/icon/brand-zhihu -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M14 6h6v12h-2l-2 2l-1 -2h-1l0 -12M4 12h6.5M10.5 6h-5M6 4c-.5 2.5 -1.5 3.5 -2.5 4.5M8 6v7c0 4.5 -2 5.5 -4 7M11 18l-3 -5"/>
+</svg>
+
+                        
+                    </a>
+                </li>
+            
+        </ol><ol class="menu" id="main-menu">
+        
+        
+        
+        <li >
+            <a href='/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-home" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <polyline points="5 12 3 12 12 3 21 12 19 12" />
+  <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" />
+  <path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6" />
+</svg>
+
+
+
+                
+                <span>主页 | Home</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/%E8%A7%84%E5%88%92-planning/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-user" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="7" r="4" />
+  <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
+</svg>
+
+
+
+                
+                <span>规划 | Planning</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/vibe/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-clock" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="12" r="9" />
+  <polyline points="12 7 12 12 15 15" />
+</svg>
+
+
+
+                
+                <span>时间线 | Timeline</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/search/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-search" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="10" cy="10" r="7" />
+  <line x1="21" y1="21" x2="15" y2="15" />
+</svg>
+
+
+
+                
+                <span>搜索 | Search</span>
+            </a>
+        </li>
+        
+        
+        <li >
+            <a href='/%E5%8F%8B%E6%83%85%E9%93%BE%E6%8E%A5-links/' >
+                
+                
+                
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-link" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <path d="M10 14a3.5 3.5 0 0 0 5 0l4 -4a3.5 3.5 0 0 0 -5 -5l-.5 .5" />
+  <path d="M14 10a3.5 3.5 0 0 0 -5 0l-4 4a3.5 3.5 0 0 0 5 5l.5 -.5" />
+</svg>
+
+
+
+                
+                <span>友情链接 | Links</span>
+            </a>
+        </li>
+        
+        <li class="menu-bottom-section">
+            <ol class="menu">
+
+                
+    
+    
+    
+        <li class="site-music">
+            <button class="site-music-button" type="button" popovertarget="site-music-player">
+                <span class="site-music-icon" aria-hidden="true">♫</span><span>听歌</span>
+            </button>
+            <div id="site-music-player" class="site-music-panel" popover="auto"
+                data-player-url="https://music.163.com/outchain/player?type=0&amp;id=2130626378&amp;auto=0&amp;height=328">
+                <header class="site-music-heading">
+                    <strong>网易云歌单</strong>
+                    <button type="button" popovertarget="site-music-player" popovertargetaction="hide" aria-label="收起播放器">×</button>
+                </header>
+                
+                    <div class="site-music-frame" data-loading>
+                        <div class="site-music-loading" role="status">
+                            <span class="site-music-spinner" aria-hidden="true"></span>
+                            <span>正在加载网易云歌单…</span>
+                        </div>
+                    </div>
+                
+                <a href="https://music.163.com/playlist?id=2130626378" target="_blank" rel="noopener noreferrer">在网易云音乐打开 ↗</a>
+            </div>
+        </li>
+    
+
+
+                
+                    <li id="dark-mode-toggle">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-toggle-left" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="8" cy="12" r="2" />
+  <rect x="2" y="6" width="20" height="12" rx="6" />
+</svg>
+
+
+
+                        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-toggle-right" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="16" cy="12" r="2" />
+  <rect x="2" y="6" width="20" height="12" rx="6" />
+</svg>
+
+
+
+                        <span>暗色模式</span>
+                    </li>
+                
+            </ol>
+        </li>
+    </ol>
+</aside>
+
+    
+    
+        <aside class="sidebar right-sidebar sticky">
+        
+            
+                
+    <section class="widget archives">
+        <div class="widget-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-hash" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <line x1="5" y1="9" x2="19" y2="9" />
+  <line x1="5" y1="15" x2="19" y2="15" />
+  <line x1="11" y1="4" x2="7" y2="20" />
+  <line x1="17" y1="4" x2="13" y2="20" />
+</svg>
+
+
+
+        </div>
+        <h2 class="widget-title section-title">目录</h2>
+        
+        <div class="widget--toc">
+            <nav id="TableOfContents">
+  <ol>
+    <li><a href="#前言">前言</a></li>
+    <li><a href="#一-从网页里的一次绘制开始">一 从网页里的一次绘制开始</a></li>
+    <li><a href="#二-衣服上的蜘蛛网从哪里来">二 衣服上的蜘蛛网从哪里来</a>
+      <ol>
+        <li><a href="#21-先把四个通道拆开">2.1 先把四个通道拆开</a></li>
+        <li><a href="#22-一个容易写错的边界值">2.2 一个容易写错的边界值</a></li>
+        <li><a href="#23-冷暖-ramp-和参数表分开看">2.3 冷暖 Ramp 和参数表分开看</a></li>
+      </ol>
+    </li>
+    <li><a href="#三-同一张丝袜图采了两次">三 同一张丝袜图，采了两次</a></li>
+    <li><a href="#四-把光转到脸的另一边">四 把光转到脸的另一边</a></li>
+    <li><a href="#五-头发也有-lightmap">五 头发也有 LightMap</a></li>
+    <li><a href="#六-最后才看描边和后处理">六 最后才看描边和后处理</a></li>
+    <li><a href="#七-写在最后">七 写在最后</a>
+      <ol>
+        <li><a href="#参考与实验">参考与实验</a></li>
+      </ol>
+    </li>
+  </ol>
+</nav>
+        </div>
+    </section>
+
+            
+        
+        <section class="reading-lyrics reading-lyrics--desktop" data-reading-lyrics hidden aria-label="歌词">
+    <label class="reading-lyrics-toggle">
+        <span>歌词</span>
+        <input type="checkbox" aria-label="显示同步歌词" data-lyrics-toggle>
+    </label>
+    <div class="reading-lyrics-content" data-lyrics-content hidden>
+        <p class="reading-lyrics-status" data-lyrics-status></p>
+        <div class="reading-lyrics-lines" data-lyrics-lines></div>
+    </div>
+</section>
+
+    </aside>
+
+    
+
+            <main class="main full-width">
+    <article class="main-article reading-frame">
+        
+
+
+
+
+<header class="reading-header">
+    <h1>从卡芙卡的一张 LightMap 看崩铁的角色渲染</h1>
+    
+        <div class="reading-meta notebook-meta">
+            
+                <time datetime="2026-12-13"><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-calendar-time" width="56" height="56" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <path d="M11.795 21h-6.795a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4" />
+  <circle cx="18" cy="18" r="4" />
+  <path d="M15 3v4" />
+  <path d="M7 3v4" />
+  <path d="M3 11h16" />
+  <path d="M18 16.496v1.504l1 1" />
+</svg>2026-12-13</time>
+            
+            
+
+            
+                <span><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-text-count" width="56" height="56" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  
+  <!-- 纸张背景 -->
+  <rect x="4" y="4" width="16" height="16" rx="2" ry="2" />
+  <path d="M8 8h8" />
+  <path d="M8 12h8" />
+  <path d="M8 16h8" />
+</svg>本文共 3681 字</span>
+                <span><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-clock" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="12" r="9" />
+  <polyline points="12 7 12 12 15 15" />
+</svg>
+
+
+阅读时长: 8 分钟</span>
+            
+            
+                <span><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-tag" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <path d="M11 3L20 12a1.5 1.5 0 0 1 0 2L14 20a1.5 1.5 0 0 1 -2 0L3 11v-4a4 4 0 0 1 4 -4h4" />
+  <circle cx="9" cy="9" r="2" />
+</svg>
+
+
+<a href="/tags/rendering/">#Rendering</a><a href="/tags/shader/">#Shader</a><a href="/tags/webgpu/">#WebGPU</a><a href="/tags/npr/">#NPR</a><a href="/tags/%E5%B4%A9%E5%9D%8F%E6%98%9F%E7%A9%B9%E9%93%81%E9%81%93/">#崩坏：星穹铁道</a></span>
+            
+        </div>
+    
+
+    
+        <div class="reading-categories">
+            
+                <a href="/categories/%E6%8A%80%E6%9C%AF%E7%A0%94%E7%A9%B6/"><svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-hash" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <line x1="5" y1="9" x2="19" y2="9" />
+  <line x1="5" y1="15" x2="19" y2="15" />
+  <line x1="11" y1="4" x2="7" y2="20" />
+  <line x1="17" y1="4" x2="13" y2="20" />
+</svg>
+
+
+技术研究</a>
+            
+        </div>
+    
+
+    <p class="reading-description">从 Ghost 的 WebGPU 预览出发，沿着卡芙卡的材质、采样和绘制顺序，拆解身体分区、冷暖 Ramp、丝袜织纹、脸部明暗与眼发叠层。</p>
+
+    
+
+    
+        <div class="reading-cover">
+            
+                
+                
+                    
+                
+                <img src="/p/hsr-ghost-kafka-rendering/img/cover_hu_a52e9f29675e43f9.webp" width="1120" height="423" decoding="async" alt="">
+            
+        </div>
+    
+</header>
+
+
+        
+            <details class="reading-mobile-toc">
+                <summary>目录</summary>
+                <nav id="MobileTableOfContents">
+  <ol>
+    <li><a href="#前言">前言</a></li>
+    <li><a href="#一-从网页里的一次绘制开始">一 从网页里的一次绘制开始</a></li>
+    <li><a href="#二-衣服上的蜘蛛网从哪里来">二 衣服上的蜘蛛网从哪里来</a>
+      <ol>
+        <li><a href="#21-先把四个通道拆开">2.1 先把四个通道拆开</a></li>
+        <li><a href="#22-一个容易写错的边界值">2.2 一个容易写错的边界值</a></li>
+        <li><a href="#23-冷暖-ramp-和参数表分开看">2.3 冷暖 Ramp 和参数表分开看</a></li>
+      </ol>
+    </li>
+    <li><a href="#三-同一张丝袜图采了两次">三 同一张丝袜图，采了两次</a></li>
+    <li><a href="#四-把光转到脸的另一边">四 把光转到脸的另一边</a></li>
+    <li><a href="#五-头发也有-lightmap">五 头发也有 LightMap</a></li>
+    <li><a href="#六-最后才看描边和后处理">六 最后才看描边和后处理</a></li>
+    <li><a href="#七-写在最后">七 写在最后</a>
+      <ol>
+        <li><a href="#参考与实验">参考与实验</a></li>
+      </ol>
+    </li>
+  </ol>
+</nav>
+            </details>
+        
+
+        <section class="reading-lyrics reading-lyrics--mobile" data-reading-lyrics hidden aria-label="歌词">
+    <label class="reading-lyrics-toggle">
+        <span>歌词</span>
+        <input type="checkbox" aria-label="显示同步歌词" data-lyrics-toggle>
+    </label>
+    <div class="reading-lyrics-content" data-lyrics-content hidden>
+        <p class="reading-lyrics-status" data-lyrics-status></p>
+        <div class="reading-lyrics-lines" data-lyrics-lines></div>
+    </div>
+</section>
+
+        <section class="article-content">
+    
+    
+    <h2 id="前言">前言
+</h2><p>前面看少前 2 的时候，我还在纠结一件事。同样是在线预览，有的角色加载四五十兆，有的才六兆多，差的那些东西到底去哪里了？</p>
+<p>这次打开 <a class="link" href="https://ghost.mwb.moe/zh-CN/starrail/avatar/1005"  target="_blank" rel="noopener"
+    >Ghost 的卡芙卡</a>，按钮上写着 51 MB。等模型出来，下面还在加载动作和特效。把默认外观单独拿出来看，角色的 GLB 只有 3,018,856 字节，另外挂了 23 张 PNG。这里面还有好几张只有 8 × 8。</p>
+<p>有意思的恰好就是这些小图。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/cover.webp"
+	width="1800"
+	height="680"
+	srcset="/p/hsr-ghost-kafka-rendering/img/cover_hu_b19badbb9d6ed25a.webp 480w, /p/hsr-ghost-kafka-rendering/img/cover_hu_540c775e8db5d246.webp 1024w"
+	loading="lazy"
+	
+		alt="同一机位下的卡芙卡，依次为完整着色、网格材质分区和 LightMap 的 A 通道"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="264"
+		data-flex-basis="635px"
+	
+></p>
+<p>看中间那张，左肩、外套和手臂上有一大片颜色是连起来的。再看右边，肩膀上的花纹、袖口和扣带又被拆开了。<strong>选中了同一个材质球，落到像素上，还能再选一次参数。</strong></p>
+<p>这篇我想顺着这两次选择，看看一小块衣料最后是怎么被画出来的。</p>
+<p>可以打开<a class="link" href="https://123.60.208.91/lab/?case=kafka"  target="_blank" rel="noopener"
+    >角色渲染实验室 · 卡芙卡</a>边看边试。需要支持 WebGPU 的浏览器。点左边的问题进入对比，再点一次恢复自由查看。想看技能和镜头可以去上面的 Ghost 原页。</p>
+<h2 id="一-从网页里的一次绘制开始">一 从网页里的一次绘制开始
+</h2><p>Ghost 有一个「游戏着色」开关。站方在预览说明里写了角色本体使用游戏着色器字节码转译的 WGSL。我翻了一下这份数据，确实能在程序里找到 DXBC 的生成说明、转译器 hgd-shader、原始寄存器和资源绑定表。</p>
+<p>拿衣料来说，程序里能看到这样一条很短的采样。为了好读，下面把寄存器和位转换换成了变量名，省略了后续计算。</p>
+<div class="highlight"><div class="chroma">
+<table class="lntable"><tr><td class="lntd">
+<pre tabindex="0" class="chroma"><code><span class="lnt">1
+</span><span class="lnt">2
+</span></code></pre></td>
+<td class="lntd">
+<pre tabindex="0" class="chroma"><code class="language-hlsl" data-lang="hlsl"><span class="line"><span class="cl"><span class="kt">float4</span> <span class="n">packed</span> <span class="o">=</span> <span class="n">LightMap</span><span class="p">.</span><span class="n">Sample</span><span class="p">(</span><span class="n">samplerLightMap</span><span class="p">,</span> <span class="n">uv</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl"><span class="kt">float2</span> <span class="n">control</span> <span class="o">=</span> <span class="n">packed</span><span class="p">.</span><span class="n">yw</span><span class="p">;</span>
+</span></span></code></pre></td></tr></table>
+</div>
+</div><p>如果我只把这张图拖进引擎看 RGB，刚好就漏掉了后面要用到的一个量。</p>
+<p>这次采用默认外观，固定待机的 0.5 秒处，在同一机位改一个输入，再跑一遍渲染。配图里有标题栏的对照都是这套实验的输出。下文说的寄存器编号、贴图尺寸和参数值，都只对应这份卡芙卡数据。环境文件标记的客户端是 <code>starrail-4.6.0-global</code>。</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>从哪里看</th>
+          <th>这份数据里能看到什么</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>网格</td>
+          <td>5 个 Mesh，26,783 个三角形。Body 一个网格就分了 5 个绘制部分</td>
+      </tr>
+      <tr>
+          <td>材质</td>
+          <td>10 个槽，脸、眼部阴影、脸部模板和头发分别有自己的程序</td>
+      </tr>
+      <tr>
+          <td>绘制</td>
+          <td>这次固定姿态记录到 19 项角色绘制，包含 10 项主绘制、7 项描边和 2 项额外眼发绘制</td>
+      </tr>
+      <tr>
+          <td>输出</td>
+          <td>颜色目标为 RGBA16Float，深度与模板共用 Depth24Plus-Stencil8，之后还有舞台后处理</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>这里的 19 没有把蒙皮计算、阴影图和全屏处理也算进去。还有一点要留意，材质表里能找到脸的描边配置，这一帧的绘制列表里却没出现单独的 Face outline。要是按配置表数一遍，很容易多算一笔。</p>
+<h2 id="二-衣服上的蜘蛛网从哪里来">二 衣服上的蜘蛛网从哪里来
+</h2><h3 id="21-先把四个通道拆开">2.1 先把四个通道拆开
+</h3><p>这是 <code>Avatar_Kafka_00_Body2_LightMap</code>，原图 2048 × 2048。从左往右是 R、G、B、A。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/lightmap.webp"
+	width="1784"
+	height="514"
+	srcset="/p/hsr-ghost-kafka-rendering/img/lightmap_hu_a854414d219ea535.webp 480w, /p/hsr-ghost-kafka-rendering/img/lightmap_hu_96ed7cb2fca01926.webp 1024w"
+	loading="lazy"
+	
+		alt="Body2 的 LightMap，四个通道分别以灰度显示"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="347"
+		data-flex-basis="832px"
+	
+></p>
+<p>我第一眼看的是 B。黑底上亮着几条很规整的花纹，怎么看都很像某种高光遮罩。但回到 Body2_S 的主片元程序，t3 采样后做了 <code>.ywxz</code> 重排，接下来只取前两个值，实际进计算的是 <strong>G 和 A</strong>。</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>通道</th>
+          <th>在这次实验里怎么理解</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>R</td>
+          <td>能看到比较硬的黑白分界。这次身体主程序的上述读取没有用它</td>
+      </tr>
+      <tr>
+          <td>G</td>
+          <td>连续变化的明暗控制，和插值过来的顶点色分量相乘，后面才进入明暗计算</td>
+      </tr>
+      <tr>
+          <td>B</td>
+          <td>花纹很清楚。仅凭它亮在哪里，无法认定当前高光由它驱动</td>
+      </tr>
+      <tr>
+          <td>A</td>
+          <td>材质分组的输入，肩部花纹与旁边的衣料可以落到不同组</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>把身体和眼镜主程序采到的 G 固定为 1，保留 A、底色和光照。看肩膀下方、领口和白袖子的折线，有些暗部明显退掉了，另一些仍然存在。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/weight.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/weight_hu_b0c8053ebc8bc777.webp 480w, /p/hsr-ghost-kafka-rendering/img/weight_hu_917174ddd1ea44bf.webp 1024w"
+	loading="lazy"
+	
+		alt="左为原始输入，右为衣料主程序的 LightMap.G 固定为 1"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>这样一来，我就不太愿意把 G 简写成一张 AO 了。这里有一个顺序问题，先改变参与明暗判断的量，后面查到的颜色也会变。直接在最终颜色上乘一遍灰度，调起来是两件事。</p>
+<h3 id="22-一个容易写错的边界值">2.2 一个容易写错的边界值
+</h3><p>再看 A。Body2_S 主程序先乘 8、向下取整，后面还有一段取小数再乘回 8 的操作。把输入限制在贴图能给出的 0 到 1 之间，可以这样写。</p>
+<div class="highlight"><div class="chroma">
+<table class="lntable"><tr><td class="lntd">
+<pre tabindex="0" class="chroma"><code><span class="lnt">1
+</span></code></pre></td>
+<td class="lntd">
+<pre tabindex="0" class="chroma"><code class="language-hlsl" data-lang="hlsl"><span class="line"><span class="cl"><span class="kt">uint</span> <span class="n">group</span> <span class="o">=</span> <span class="kt">uint</span><span class="p">(</span><span class="nb">floor</span><span class="p">(</span><span class="n">packed</span><span class="p">.</span><span class="n">a</span> <span class="o">*</span> <span class="mf">8.0</span><span class="p">))</span> <span class="o">%</span> <span class="mi">8</span><span class="n">u</span><span class="p">;</span>
+</span></span></code></pre></td></tr></table>
+</div>
+</div><div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>A 的采样值</th>
+          <th>乘 8 后向下取整</th>
+          <th>这段主程序得到的组</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>0.0625</td>
+          <td>0</td>
+          <td>0</td>
+      </tr>
+      <tr>
+          <td>0.375</td>
+          <td>3</td>
+          <td>3</td>
+      </tr>
+      <tr>
+          <td>0.9375</td>
+          <td>7</td>
+          <td>7</td>
+      </tr>
+      <tr>
+          <td>1.0</td>
+          <td>8</td>
+          <td>0</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>最后一行特别容易忽略。如果照着常用写法做一次 min，把最大值压在 7，纯白区域就被分到另一组了。这张图的 A 确实有 255。实际采样还会经过过滤，所以表里的值指采样结果。</p>
+<p>我把衣料主程序拿到的 A 都改成 0.0625，让它们落到第 0 组。看袖扣和肩部原来偏亮的细线，底图没有动，材质之间的差别已经弱了不少。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/id.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/id_hu_b2a0598822177874.webp 480w, /p/hsr-ghost-kafka-rendering/img/id_hu_c1a6e1fee878c336.webp 1024w"
+	loading="lazy"
+	
+		alt="仅将身体和眼镜的主着色分组输入固定到第 0 组，独立描边保持原样"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>还记得开头的 8 × 8 小图吗？Body2_S 和 Body2_D 共用同一张底色、LightMap 和冷暖 Ramp，各自却有一张 <code>MaterialIDValuesLUT</code>。在这两个程序里能找到按整数坐标读取的 <code>textureLoad</code>。它和按 UV 铺到衣服上的花纹图用法完全不同。<strong>先确定是哪块网格、哪个材质实例，再看这个像素落在哪一组。</strong> 只把所有同名贴图合并起来，很可能就在这一步丢掉差别。</p>
+<h3 id="23-冷暖-ramp-和参数表分开看">2.3 冷暖 Ramp 和参数表分开看
+</h3><p>身体用的两张 Ramp 都是 256 × 16，头发对应的两张只有 256 × 2。Body2_S 在同一组坐标上分别采了暖色和冷色两张表。换成下面这个实验，保留查表之前的计算，只把取回来的 RGB 置白。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/ramp.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/ramp_hu_6e117c315ab7b2ef.webp 480w, /p/hsr-ghost-kafka-rendering/img/ramp_hu_4bf3cf3b3c902d0d.webp 1024w"
+	loading="lazy"
+	
+		alt="左为原始查表结果，右为主着色中的冷暖 Ramp 采样置白"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>注意白衬衫的暗面和头顶两侧。颜色和过渡变了，形体和不少阴影还在。上面的实验只回答查表给画面贡献了什么。至于 16 行里每一行怎么命名，单靠尺寸也推不出一张可靠的对应表。</p>
+<h2 id="三-同一张丝袜图采了两次">三 同一张丝袜图，采了两次
+</h2><p>翻材质表的时候我有个疑问。Body2_S 和 Body2_D 都有 <code>_StockRangeTex</code>，难道两边都在算丝袜？</p>
+<div class="table-wrapper"><table>
+  <thead>
+      <tr>
+          <th>项目</th>
+          <th>Body2_S</th>
+          <th>Body2_D</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>底色、LightMap</td>
+          <td>共用</td>
+          <td>共用</td>
+      </tr>
+      <tr>
+          <td>材质里的丝袜贴图</td>
+          <td>有</td>
+          <td>有</td>
+      </tr>
+      <tr>
+          <td>片元变体</td>
+          <td>CharacterBase #18</td>
+          <td>CharacterBase #12</td>
+      </tr>
+      <tr>
+          <td>t6 实际绑定</td>
+          <td>StockRangeTex</td>
+          <td>MaterialValuesPackLUT</td>
+      </tr>
+      <tr>
+          <td>丝袜采样</td>
+          <td>有</td>
+          <td>这份主程序里没有</td>
+      </tr>
+  </tbody>
+</table></div>
+<p>同样是 t6，换一个变体，连资源都换掉了。Body2_S 这里有 <code>_WITHSTOCKINGS</code>，Body2_D 则带着 <code>_IS_DUALFACE</code>。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/stockmap.webp"
+	width="1784"
+	height="514"
+	srcset="/p/hsr-ghost-kafka-rendering/img/stockmap_hu_1e39906d3571cc7f.webp 480w, /p/hsr-ghost-kafka-rendering/img/stockmap_hu_bfac77a3f0a3d162.webp 1024w"
+	loading="lazy"
+	
+		alt="StockRangeTex 的 R、G、B、A，留意 B 中连续重复的细网格"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="347"
+		data-flex-basis="832px"
+	
+></p>
+<p>这张图最有意思的地方在 B。把两次读取简化一下。</p>
+<div class="highlight"><div class="chroma">
+<table class="lntable"><tr><td class="lntd">
+<pre tabindex="0" class="chroma"><code><span class="lnt">1
+</span><span class="lnt">2
+</span><span class="lnt">3
+</span></code></pre></td>
+<td class="lntd">
+<pre tabindex="0" class="chroma"><code class="language-hlsl" data-lang="hlsl"><span class="line"><span class="cl"><span class="kt">float2</span> <span class="n">detailUV</span> <span class="o">=</span> <span class="n">uv</span> <span class="o">*</span> <span class="kt">float2</span><span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">)</span> <span class="o">+</span> <span class="kt">float2</span><span class="p">(</span><span class="mo">0</span><span class="p">,</span> <span class="mo">0</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl"><span class="kt">float</span> <span class="n">weave</span> <span class="o">=</span> <span class="n">StockRangeTex</span><span class="p">.</span><span class="n">Sample</span><span class="p">(</span><span class="n">samp</span><span class="p">,</span> <span class="n">detailUV</span><span class="p">).</span><span class="n">b</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kt">float2</span> <span class="n">region</span> <span class="o">=</span> <span class="n">StockRangeTex</span><span class="p">.</span><span class="n">Sample</span><span class="p">(</span><span class="n">samp</span><span class="p">,</span> <span class="n">uv</span><span class="p">).</span><span class="n">rg</span><span class="p">;</span>
+</span></span></code></pre></td></tr></table>
+</div>
+</div><p>第一次采样之后还有个 <code>.xywz</code>，取重排后的第四项，也就是原来的 B。第二次直接用原始 UV 取 RG。一个负责铺得很密的细节，一个保留整条腿的空间分布。A 的原始值几乎全在 254 和 255，这两次读取都没拿它做透明度。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/stock.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/stock_hu_60b3ca9bd57cfb89.webp 480w, /p/hsr-ghost-kafka-rendering/img/stock_hu_557d269ce91b63b6.webp 1024w"
+	loading="lazy"
+	
+		alt="保持同一姿态和灯光，右侧把两次丝袜贴图的采样结果归零"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>右边腿上原来从中间向两侧过渡的亮带变平了。这里同时改了两处采样，所以不能把整条亮带都归给 B。材质里还保留着 <code>_StockRoughness = 0.74</code>、<code>_Stockthickness = 0.5</code> 和 <code>_Stockpower1 = 6</code> 等值。自己复现时我会先把大范围的变化调好，再贴近看织纹。否则，远处看不到织纹的时候，很难判断究竟是哪一层出了问题。</p>
+<h2 id="四-把光转到脸的另一边">四 把光转到脸的另一边
+</h2><p><img src="/p/hsr-ghost-kafka-rendering/img/light.webp"
+	width="1800"
+	height="680"
+	srcset="/p/hsr-ghost-kafka-rendering/img/light_hu_2b88d031005e5f0d.webp 480w, /p/hsr-ghost-kafka-rendering/img/light_hu_a892e31df6215834.webp 1024w"
+	loading="lazy"
+	
+		alt="俯仰角固定在 12 度，依次改变主光方位角"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="264"
+		data-flex-basis="635px"
+	
+></p>
+<p>先看鼻子附近那一小块形状。光从另一边打过来，阴影的位置会跟着换。再看刘海和眼睛，那里还有一层独立的处理。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/facemap.webp"
+	width="1784"
+	height="514"
+	srcset="/p/hsr-ghost-kafka-rendering/img/facemap_hu_e7cdf18cd2e580bd.webp 480w, /p/hsr-ghost-kafka-rendering/img/facemap_hu_945b6ae310d4e966.webp 1024w"
+	loading="lazy"
+	
+		alt="脸部 FaceMap 的四个通道，最右侧是 A"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="347"
+		data-flex-basis="832px"
+	
+></p>
+<p>脸图是 1024 × 1024。右侧的 A 有连续的灰度变化，鼻子附近又有一块很特别的形状。Face 主程序用几组不同坐标读取它，能看到和 <code>_BackShadowRange</code> 的比较，以及在 a 和 1−a 之间选择的过程。R 还有一次单独读取，B 也和 A 一起被取出。这里我先只改 A。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/face.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/face_hu_2776328adf8ee2c9.webp 480w, /p/hsr-ghost-kafka-rendering/img/face_hu_4334737c85c2d7e9.webp 1024w"
+	loading="lazy"
+	
+		alt="左为原始脸图，右为脸部主程序内所有 FaceMap.A 采样固定为 0.5"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>鼻侧原来那小块有棱角的阴影淡了，眼周却没有跟着一起消失。继续看实际绘制列表，会看到 Face 和 Hair 各有一次 eyeHair 绘制，此外还有 EyeShadow 和 FaceMask 两个独立材质。脸部 eyeHair 这一路采了 FaceMap 的 G，并和 <code>_HairBlendSilhouette</code> 一起参与计算。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/eye.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/eye_hu_e2f398077a390b13.webp 480w, /p/hsr-ghost-kafka-rendering/img/eye_hu_8ae69cb09de1c44f.webp 1024w"
+	loading="lazy"
+	
+		alt="右侧跳过眼发相关绘制，留意刘海下眼睑和眼睛边界"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>这次一起跳过了眼发相关的绘制，能定位到这组处理的影响范围，没法仅凭这张图再把每一笔贡献分给具体某一层。自己做的时候，如果鼻子的形状已经对了，眼睛还是被刘海压得太暗，我会把注意力移到模板、深度和眼发的绘制顺序上。</p>
+<h2 id="五-头发也有-lightmap">五 头发也有 LightMap
+</h2><p><img src="/p/hsr-ghost-kafka-rendering/img/hairmap.webp"
+	width="1784"
+	height="514"
+	srcset="/p/hsr-ghost-kafka-rendering/img/hairmap_hu_80a966173e7a7227.webp 480w, /p/hsr-ghost-kafka-rendering/img/hairmap_hu_733a4e9e92e93ffd.webp 1024w"
+	loading="lazy"
+	
+		alt="头发 LightMap 的四个通道，A 几乎是黑的"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="347"
+		data-flex-basis="832px"
+	
+></p>
+<p>同样叫 LightMap，头发这张图的 A 最大只有 4/255。要是继续套身体那套八组分类，整张图只能进第 0 组。实际 Hair 主片元程序从 t2 读取的是 G。把 G 固定为 1，观察头顶的发束和刘海的交界。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/hair.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/hair_hu_3cc9037149567ae0.webp 480w, /p/hsr-ghost-kafka-rendering/img/hair_hu_3590acecc1250ebd.webp 1024w"
+	loading="lazy"
+	
+		alt="右侧只改头发主程序的 LightMap.G"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>这里还踩到一个网页看贴图的小问题。把透明图片先画到普通的二维画布，再去读 RGB，Alpha 为零的位置可能已经丢了颜色。像这张头发图，预览看着黑，实际采样的 G 却有很完整的发束分布。实验室的通道预览把选中的分量直接写成不透明灰度，Alpha 单独查看。</p>
+<h2 id="六-最后才看描边和后处理">六 最后才看描边和后处理
+</h2><p><img src="/p/hsr-ghost-kafka-rendering/img/outline.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/outline_hu_48032fcf8d14abc7.webp 480w, /p/hsr-ghost-kafka-rendering/img/outline_hu_9ab5a5a2ffb6fd5a.webp 1024w"
+	loading="lazy"
+	
+		alt="跳过 RPGOutline 后的轮廓变化"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>关掉 RPGOutline，最容易看清的是头顶、发梢和外套边缘。眼线、衣服内部画出来的线还留着。我以前调描边经常只盯着线宽，这里反而是先确定哪几根线归它管更省事。</p>
+<p><img src="/p/hsr-ghost-kafka-rendering/img/post.webp"
+	width="1600"
+	height="885"
+	srcset="/p/hsr-ghost-kafka-rendering/img/post_hu_2a09af3846250347.webp 480w, /p/hsr-ghost-kafka-rendering/img/post_hu_c01eb9313f75c75a.webp 1024w"
+	loading="lazy"
+	
+		alt="相同灯光下，右侧绕过舞台后处理"
+	
+	
+		class="gallery-image" 
+		data-flex-grow="180"
+		data-flex-basis="433px"
+	
+></p>
+<p>最后一组，模型、贴图和着色程序都没换，只绕过舞台的后处理。看深色外套和头发的对比度，差别已经很直观了。这份舞台数据里有 LUT 烘焙、Uber 合成和 Bloom 配置，Bloom 阈值是 0.7。这里说的调色 LUT 和前面给衣服选参数的 8 × 8 LUT 是两件事。</p>
+<p>还有一个边界得记下来。Ghost 的环境记录把 Manikin V2 配置的选用标为推断，多体积混合、曝光、TAA、景深和运动模糊也没有完整接上。转译程序给我们保留了很多像素计算的细节，最终观感还要经过灯光输入、缓冲区、后处理和显示设备这几关。</p>
+<h2 id="七-写在最后">七 写在最后
+</h2><p>这次最想记下来的其实是那张丝袜贴图。材质里看到了它，往下查，只有一个变体在采它。再往下查，一张图还用了两套不同大小的 UV。</p>
+<p>以后拿到一张看不懂的打包图，我会先选中模型上的一个具体位置，确认这一笔用的材质和变体。然后从采样坐标、通道重排一路跟到真正用掉它的地方。最后在原机位把其中一个值固定住，再看看画面究竟变在哪里。</p>
+<p>比起记住某个后缀的标准答案，我觉得这套办法在换游戏的时候更有用。</p>
+<h3 id="参考与实验">参考与实验
+</h3><ul>
+<li><a class="link" href="https://ghost.mwb.moe/zh-CN/starrail/avatar/1005#section-model"  target="_blank" rel="noopener"
+    >Ghost · 卡芙卡角色页</a>提供本次预览、资源绑定、转译程序及舞台配置。角色及相关游戏素材归原权利人所有。</li>
+<li><a class="link" href="https://123.60.208.91/lab/?case=kafka"  target="_blank" rel="noopener"
+    >角色渲染实验室 · 卡芙卡</a>保留同一待机姿态，便于旋转相机、切换输入和查看通道。贴图预览显示原图分量，模型通道模式按表面 UV 展示分布，不等同于最终光照值。</li>
+<li><a class="link" href="https://srshader.stalomeow.com/v2.10/character/material/"  target="_blank" rel="noopener"
+    >StarRail NPR Shader 材质文档</a>可以对照 Unity 中的材质组织方式。上面的程序编号和参数均来自本次网页样本。</li>
+</ul>
+
+</section>
+
+        <footer class="article-footer">
+    
+    <section class="article-tags">
+        
+            <a href="/tags/rendering/">Rendering</a>
+        
+            <a href="/tags/shader/">Shader</a>
+        
+            <a href="/tags/webgpu/">WebGPU</a>
+        
+            <a href="/tags/npr/">NPR</a>
+        
+            <a href="/tags/%E5%B4%A9%E5%9D%8F%E6%98%9F%E7%A9%B9%E9%93%81%E9%81%93/">崩坏：星穹铁道</a>
+        
+    </section>
+
+
+    
+    <section class="article-copyright">
+        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-copyright" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path stroke="none" d="M0 0h24v24H0z"/>
+  <circle cx="12" cy="12" r="9" />
+  <path d="M14.5 9a3.5 4 0 1 0 0 6" />
+</svg>
+
+
+
+        <span>Made with ❤️ by KKPT</span>
+    </section>
+    </footer>
+
+        
+    </article>
+
+    
+    
+
+<aside class="related-content--wrapper">
+    <h2 class="section-title">相关文章</h2>
+    <div class="related-content">
+        <div class="flex article-list--tile">
+            
+                
+<article class="has-image">
+    <a href="/p/girls-frontline-2-elmo-character-rendering/">
+        
+        
+            <div class="article-image">
+                <img src="/p/girls-frontline-2-elmo-character-rendering/img/render-full-b7fe13e7.13a731e5470e652e41acd424c580a7f6_hu_854441edae25d59a.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post 少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程"
+                        data-key="girls-frontline-2-elmo-character-rendering" 
+                        data-hash="md5-E6cx5UcOZS5BrNQkxYCn9g==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">少前2角色渲染拆解：艾莫图书馆的贴图通道、分部着色与输出流程</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/zenless-zone-zero-character-rendering/">
+        
+        
+            <div class="article-image">
+                <img src="/p/zenless-zone-zero-character-rendering/img/render-full-c1d37f21.af37d508b2d7e9d8043009a1c0240225_hu_ed973701050ecc32.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post 绝区零角色渲染拆解：星见雅的贴图通道、材质分区与轮廓处理"
+                        data-key="zenless-zone-zero-character-rendering" 
+                        data-hash="md5-rzfVCLLX6dgEMAmhwCQCJQ==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">绝区零角色渲染拆解：星见雅的贴图通道、材质分区与轮廓处理</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/endfield-threejs-character-rendering/">
+        
+        
+            <div class="article-image">
+                <img src="/p/endfield-threejs-character-rendering/img/render-full.c3c744e60e049be0c9efed519ac30bcb_hu_4c9c932d85e4a927.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post Three.js 也能还原终末地的角色效果？从小刻的贴图通道拆起"
+                        data-key="endfield-threejs-character-rendering" 
+                        data-hash="md5-w8dE5g4Em&#43;DJ7&#43;1RmsMLyw==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">Three.js 也能还原终末地的角色效果？从小刻的贴图通道拆起</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/%E6%B8%B8%E6%88%8F%E6%B8%B2%E6%9F%93%E4%B8%AD%E7%9A%84%E5%85%89%E7%85%A7%E6%A8%A1%E5%9E%8B%E5%8F%91%E5%B1%95/">
+        
+        
+            <div class="article-image">
+                <img src="/p/%E6%B8%B8%E6%88%8F%E6%B8%B2%E6%9F%93%E4%B8%AD%E7%9A%84%E5%85%89%E7%85%A7%E6%A8%A1%E5%9E%8B%E5%8F%91%E5%B1%95/img/screenshot_20261126-181904-b1659494.3352d0e33bbcb852cceb88be1c5645c9_hu_2b4d3185ce88d66a.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post 游戏渲染中的光照模型发展"
+                        data-key="游戏渲染中的光照模型发展" 
+                        data-hash="md5-M1LQ4zu8uFLM64i&#43;HFZFyQ==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">游戏渲染中的光照模型发展</h2>
+        </div>
+    </a>
+</article>
+
+            
+                
+<article class="has-image">
+    <a href="/p/npr%E6%B8%B2%E6%9F%93%E5%B0%9D%E8%AF%95/">
+        
+        
+            <div class="article-image">
+                <img src="/p/npr%E6%B8%B2%E6%9F%93%E5%B0%9D%E8%AF%95/img/1-b99514c3.3ad44539634cfefd92764d9a1a4d1af8_hu_272f1b5654b93886.png" 
+                        width="250" 
+                        height="150" 
+                        loading="lazy"
+                        alt="Featured image of post NPR渲染尝试"
+                        
+                        data-hash="md5-OtRFOWNM/v2Sdk2aGk0a&#43;A==">
+                
+            </div>
+        
+
+        <div class="article-details">
+            <h2 class="article-title">NPR渲染尝试</h2>
+        </div>
+    </a>
+</article>
+
+            
+        </div>
+    </div>
+</aside>
+
+    
+    <div data-kkpt-theme-light="light" data-kkpt-theme-dark="dark_dimmed">
+<script data-kkpt-instance
+    src="https://giscus.app/client.js"
+        data-repo="axppk/axppk.github.io"
+        data-repo-id="R_kgDOPFCzDg"
+        data-category="Announcements"
+        data-category-id="DIC_kwDOPFCzDs4CtZcr"
+        data-mapping="title"
+        data-strict="0"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-input-position="top"
+        data-theme="preferred_color_scheme"
+        data-lang="zh-CN"
+        data-loading="lazy"
+        crossorigin="anonymous"
+        async
+></script>
+</div>
+
+    <footer class="site-footer">
+    <div class="blog-footer-content">
+        <div>
+            
+
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+<div class="blog-stats">
+    
+        
+        <p>博客已运行 <strong data-blog-since="2025-07-02" title="起算于 2025-07-02">529 天</strong></p>
+    
+    <p>共收录 <strong>27</strong> 篇文章 · 累计 <strong>88,416</strong> 字</p>
+</div>
+
+            <section class="copyright">
+                &copy;
+                
+                    2020 -
+                
+                2026 KKPT
+            </section>
+        </div>
+        <section class="powerby">
+            使用 <a href="https://gohugo.io/" target="_blank" rel="noopener">Hugo</a> 构建 <br>
+            主题 <b><a href="https://github.com/CaiJimmy/hugo-theme-stack" target="_blank" rel="noopener" data-version="3.30.0">Stack</a></b> 由 <a href="https://jimmycai.com" target="_blank" rel="noopener">Jimmy</a> 设计
+        </section>
+    </div>
+</footer>
+
+    
+<div class="pswp" tabindex="-1" role="dialog" aria-hidden="true">
+
+    
+    <div class="pswp__bg"></div>
+
+    
+    <div class="pswp__scroll-wrap">
+
+        
+        <div class="pswp__container">
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+        </div>
+
+        
+        <div class="pswp__ui pswp__ui--hidden">
+
+            <div class="pswp__top-bar">
+
+                
+
+                <div class="pswp__counter"></div>
+
+                <button class="pswp__button pswp__button--close" title="Close (Esc)"></button>
+
+                <button class="pswp__button pswp__button--share" title="Share"></button>
+
+                <button class="pswp__button pswp__button--fs" title="Toggle fullscreen"></button>
+
+                <button class="pswp__button pswp__button--zoom" title="Zoom in/out"></button>
+
+                
+                
+                <div class="pswp__preloader">
+                    <div class="pswp__preloader__icn">
+                        <div class="pswp__preloader__cut">
+                            <div class="pswp__preloader__donut"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pswp__share-modal pswp__share-modal--hidden pswp__single-tap">
+                <div class="pswp__share-tooltip"></div>
+            </div>
+
+            <button class="pswp__button pswp__button--arrow--left" title="Previous (arrow left)">
+            </button>
+
+            <button class="pswp__button pswp__button--arrow--right" title="Next (arrow right)">
+            </button>
+
+            <div class="pswp__caption">
+                <div class="pswp__caption__center"></div>
+            </div>
+
+        </div>
+
+    </div>
+
+</div><script 
+                src="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/photoswipe.min.js"integrity="sha256-ePwmChbbvXbsO02lbM3HoHbSHTHFAeChekF1xKJdleo="data-kkpt-dependency
+                crossorigin="anonymous"
+                defer
+                >
+            </script><script 
+                src="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/photoswipe-ui-default.min.js"integrity="sha256-UKkzOn/w1mBxRmLLGrSeyB4e1xbrp4xylgAWb3M42pU="data-kkpt-dependency
+                crossorigin="anonymous"
+                defer
+                >
+            </script><link 
+                rel="stylesheet" 
+                href="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/default-skin/default-skin.min.css"data-kkpt-dependency
+                crossorigin="anonymous"
+            ><link 
+                rel="stylesheet" 
+                href="https://cdn.jsdelivr.net/npm/photoswipe@4.1.3/dist/photoswipe.min.css"data-kkpt-dependency
+                crossorigin="anonymous"
+            >
+
+            </main>
+        </div>
+        <script src="/js/vendor/vibrant.min.6b0711da39e8e242395f4ccbf1ec74be2db3f8a324176e21516f1678f480f473.js" defer></script><script type="text/javascript" src="/ts/main.557db6b044751934025d3de9eea59ec89bf50afa83e62078ad6b9f84818542f3.js" defer></script>
+
+
+<style>
+
+
+   
+  body:not(.template-reading) #TableOfContents > :is(ul, ol) {
+
+    ul,
+    ol {
+      display: none;
+    }
+
+    .open {
+      display: block;
+    }
+  }
+   
+
+   
+  .highlight {
+         
+        max-height: 400px;
+        overflow: hidden;
+    }
+
+    .code-show {
+        max-height: none !important;
+    }
+
+    .code-more-box {
+        width: 100%;
+        padding-top: 78px;
+        background-image: -webkit-gradient(linear, left top, left bottom, from(rgba(255, 255, 255, 0)), to(#fff));
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1;
+    }
+
+    .code-more-btn {
+        display: block;
+        margin: auto;
+        width: 44px;
+        height: 22px;
+        background: #f0f0f5;
+        border-top-left-radius: 8px;
+        border-top-right-radius: 8px;
+        padding-top: 6px;
+        cursor: pointer;
+    }
+
+    .code-more-img {
+        cursor: pointer !important;
+        display: block;
+        margin: auto;
+        width: 22px;
+        height: 16px;
+    }
+     
+
+     
+    #backTopBtn {
+        display: none;
+        position: fixed;
+        bottom: 30px;
+        z-index: 99;
+        cursor: pointer;
+        width: 30px;
+        height: 30px;
+        background-image: url(https://axppk.github.io/icons/backTop.svg);
+    }
+     
+</style>
+
+<script>
+  
+  function initTocHide(signal) {
+    
+    let toc = document.querySelector("body:not(.template-reading) .widget--toc");
+    if (!toc) {
+      return;
+    }
+    
+    window.addEventListener('scroll', function () {
+      
+      let openUl = document.querySelectorAll(".open");
+      if (openUl.length > 0) {
+        openUl.forEach((ul) => {
+          ul.classList.remove("open")
+        })
+      }
+      
+      let currentLi = document.querySelector(".active-class");
+      if (!currentLi) {
+        return
+      }
+      
+      if (currentLi.children.length > 1) {
+        currentLi.children[1].classList.add("open")
+      }
+      
+      let ul = currentLi.parentElement;
+      do {
+        ul.classList.add("open");
+        ul = ul.parentElement.parentElement
+      } while (ul !== undefined && (ul.localName === 'ul' || ul.localName === 'ol'))
+    }, { signal, passive: true });
+  }
+  
+
+  
+  function initCodeMoreBox() {
+      let codeBlocks = document.querySelectorAll(".highlight");
+      if (!codeBlocks) {
+        return;
+      }
+      codeBlocks.forEach(codeBlock => {
+        
+        if (codeBlock.scrollHeight <= codeBlock.clientHeight) {
+          return;
+        }
+        
+        
+        let codeMoreBox = document.createElement('div');
+        codeMoreBox.classList.add('code-more-box');
+        
+        let codeMoreBtn = document.createElement('span');
+        codeMoreBtn.classList.add('code-more-btn');
+        codeMoreBtn.addEventListener('click', () => {
+          codeBlock.classList.add('code-show');
+          codeMoreBox.style.display = 'none';
+          
+          window.dispatchEvent(new Event('resize'))
+        });
+        
+        let img = document.createElement('img');
+        img.classList.add('code-more-img');
+        
+        img.src = 'https:\/\/axppk.github.io\/icons\/codeMore.png';
+        
+        
+        codeMoreBtn.appendChild(img);
+        codeMoreBox.appendChild(codeMoreBtn);
+        codeBlock.appendChild(codeMoreBox);
+      });
+  }
+  
+
+  
+  function initScrollTop(signal) {
+    let rightSideBar = document.querySelector(".right-sidebar");
+    if (!rightSideBar) {
+      return;
+    }
+    
+    let btn = document.createElement("div");
+    btn.id = "backTopBtn";
+    btn.onclick = backToTop
+    rightSideBar.appendChild(btn)
+    
+    window.addEventListener('scroll', function () {
+      
+      if (document.body.scrollTop > 20 || document.documentElement.scrollTop > 20) {
+        btn.style.display = "block";
+      } else {
+        btn.style.display = "none";
+      }
+    }, { signal, passive: true });
+  }
+  
+  function backToTop() {
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+
+
+  let pageControls;
+  function mountPageControls() {
+    pageControls?.abort();
+    pageControls = new AbortController();
+    initScrollTop(pageControls.signal);
+    initCodeMoreBox();
+    initTocHide(pageControls.signal);
+  }
+  mountPageControls();
+  document.addEventListener('kkpt:page', mountPageControls);
+
+  function renderArticleMath() {
+    const article = document.querySelector('.main-article:has([data-kkpt-math])');
+    if (!article || !window.renderMathInElement) return;
+    window.renderMathInElement(article, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "$", right: "$", display: false },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "\\[", right: "\\]", display: true }
+      ],
+      ignoredClasses: ["gist"]
+    });
+  }
+  document.addEventListener('DOMContentLoaded', renderArticleMath, { once: true });
+  document.addEventListener('kkpt:page-ready', renderArticleMath);
+
+  function syncCommentTheme(event) {
+    const comments = document.querySelector('[data-kkpt-theme-light]');
+    const frame = comments?.querySelector('iframe.giscus-frame')?.contentWindow;
+    if (!frame || (event.type === 'message' && (event.origin !== 'https://giscus.app' || event.source !== frame))) return;
+    const theme = document.documentElement.dataset.scheme === 'dark' ? comments.dataset.kkptThemeDark : comments.dataset.kkptThemeLight;
+    frame.postMessage({ giscus: { setConfig: { theme } } }, 'https://giscus.app');
+  }
+  window.addEventListener('message', syncCommentTheme);
+  window.addEventListener('onColorSchemeChange', syncCommentTheme);
+</script>
+
+
+
+<div hidden data-blog-effects data-sakura="/background/sakura.min.e327b62f543e10a47d9bd7ac5277eef497f1a5d60f0e5cded9f4f37c00150595.js" data-click="/click-effect/click.min.2b7fecd58b7888210bd2bbbab7a7a25af0f4717ffd558b247144833e75f31d09.js"></div>
+
+    <button class="blog-chat-launcher" type="button" data-blog-chat="X5h3L-_D2Lr-E1Xjxu8cd" aria-label="打开博客助手" title="打开博客助手">💬</button>
+
+<script src="/js/site-extras.min.f43e32440b65d4dbff9a1628efe0e7fb65e272cc113cafef5ba5a7eac5c5a09c.js" defer></script>
+<script src="/js/site-music.min.aed9e6d07fee1c72e8c7c33722e2d6eea0eb1478401ddd4e896997205e759f73.js" defer></script>
+<script src="/js/blog-uptime.min.a8c9f9e98d7a48094cfa57696f7cf48fa09f1195f2a8a3020451d6765b50d8e6.js" defer></script>
+<script src="/js/site-navigation.min.f2e00147a42e175ced75e8b88dbdea0f565ac9649a5b4149049a0a49c45920f6.js" defer></script>
+
+
+
+    </body>
+</html>

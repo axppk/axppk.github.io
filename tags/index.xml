@@ -7,10 +7,10 @@
         <generator>Hugo -- gohugo.io</generator>
         <language>zh-cn</language>
         <copyright>KKPT</copyright>
-        <lastBuildDate>Thu, 10 Dec 2026 13:51:41 +0800</lastBuildDate><atom:link href="https://axppk.github.io/tags/index.xml" rel="self" type="application/rss+xml" /><item>
+        <lastBuildDate>Sun, 13 Dec 2026 00:00:00 +0800</lastBuildDate><atom:link href="https://axppk.github.io/tags/index.xml" rel="self" type="application/rss+xml" /><item>
         <title>NPR</title>
         <link>https://axppk.github.io/tags/npr/</link>
-        <pubDate>Thu, 10 Dec 2026 00:00:00 +0800</pubDate>
+        <pubDate>Sun, 13 Dec 2026 00:00:00 +0800</pubDate>
         
         <guid>https://axppk.github.io/tags/npr/</guid>
         <description></description>
@@ -18,7 +18,7 @@
         <item>
         <title>Rendering</title>
         <link>https://axppk.github.io/tags/rendering/</link>
-        <pubDate>Thu, 10 Dec 2026 00:00:00 +0800</pubDate>
+        <pubDate>Sun, 13 Dec 2026 00:00:00 +0800</pubDate>
         
         <guid>https://axppk.github.io/tags/rendering/</guid>
         <description></description>
@@ -26,9 +26,25 @@
         <item>
         <title>Shader</title>
         <link>https://axppk.github.io/tags/shader/</link>
-        <pubDate>Thu, 10 Dec 2026 00:00:00 +0800</pubDate>
+        <pubDate>Sun, 13 Dec 2026 00:00:00 +0800</pubDate>
         
         <guid>https://axppk.github.io/tags/shader/</guid>
+        <description></description>
+        </item>
+        <item>
+        <title>WebGPU</title>
+        <link>https://axppk.github.io/tags/webgpu/</link>
+        <pubDate>Sun, 13 Dec 2026 00:00:00 +0800</pubDate>
+        
+        <guid>https://axppk.github.io/tags/webgpu/</guid>
+        <description></description>
+        </item>
+        <item>
+        <title>崩坏：星穹铁道</title>
+        <link>https://axppk.github.io/tags/%E5%B4%A9%E5%9D%8F%E6%98%9F%E7%A9%B9%E9%93%81%E9%81%93/</link>
+        <pubDate>Sun, 13 Dec 2026 00:00:00 +0800</pubDate>
+        
+        <guid>https://axppk.github.io/tags/%E5%B4%A9%E5%9D%8F%E6%98%9F%E7%A9%B9%E9%93%81%E9%81%93/</guid>
         <description></description>
         </item>
         <item>
